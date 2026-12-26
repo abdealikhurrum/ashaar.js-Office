@@ -40,10 +40,15 @@ assert.equal(facePlacements({ pageCount: 37, scheme: "signatures", direction: "r
 
 (async () => {
   for (const n of [4, 5]) {
-    const src = await makeTestBooklet({ pdfLib: PDFLib, scheme: "signatures", direction: "rtl", sheetsPerSignature: n, paperSize: "a4" });
+    const src = await makeTestBooklet({ pdfLib: PDFLib, scheme: "signatures", direction: "rtl", sheetsPerSignature: n, sheets: n + 1, paperSize: "a4" });
     assert.equal((await PDFLib.PDFDocument.load(src)).getPageCount(), (n + 1) * 4);
     const out = await imposePdf(src, { pdfLib: PDFLib, scheme: "signatures", direction: "rtl", flip: "short", sheetsPerSignature: n, paperSize: "a4" });
     assert.equal((await PDFLib.PDFDocument.load(out)).getPageCount(), (n + 1) * 2);
+  }
+  // By default the test booklet needs just two sheets of paper, in every form.
+  for (const [scheme, pages] of [["saddle", 8], ["signatures", 8], ["quire4", 8], ["miniquire8", 16], ["zinefold8", 16]]) {
+    const src = await makeTestBooklet({ pdfLib: PDFLib, scheme, direction: "rtl", sheetsPerSignature: 1 });
+    assert.equal((await PDFLib.PDFDocument.load(src)).getPageCount(), pages, scheme);
   }
   console.log("impose-signatures tests passed");
 })().catch(e => { console.error(e); process.exit(1); });
