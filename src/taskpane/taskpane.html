@@ -12,7 +12,7 @@
       // webview and GitHub Pages' ~10-min cache fetch the new files instead of
       // serving stale copies. Office add-ins reload their web assets each time the
       // pane opens, but the webview caches JS aggressively — this defeats that.
-      window.ASHAAR_ASSET_VERSION = "20260718-cite-import2";
+      window.ASHAAR_ASSET_VERSION = "20261226-signatures";
     </script>
     <script>
       (function (v) {
@@ -350,9 +350,24 @@
             <label for="booklet-scheme">Booklet form</label>
             <select id="booklet-scheme">
               <option value="saddle" selected>Single signature — all sheets nested, folded once</option>
+              <option value="signatures">Multiple signatures — you choose the sheets in each</option>
               <option value="quire4">4-side quires — each sheet folds on its own</option>
               <option value="miniquire8">Mini-quire — cut into quarters &amp; staple (8 pages/sheet)</option>
               <option value="zinefold8">Zine fold — no staples, one sheet (8 pages, single-sided)</option>
+            </select>
+          </div>
+          <div class="field" id="booklet-sigsize-field" hidden>
+            <label for="booklet-sigsize">Signature size</label>
+            <select id="booklet-sigsize">
+              <option value="2">2 sheets — 8 pages</option>
+              <option value="3">3 sheets — 12 pages</option>
+              <option value="4" selected>4 sheets — 16 pages</option>
+              <option value="5">5 sheets — 20 pages</option>
+              <option value="6">6 sheets — 24 pages</option>
+              <option value="7">7 sheets — 28 pages</option>
+              <option value="8">8 sheets — 32 pages</option>
+              <option value="9">9 sheets — 36 pages</option>
+              <option value="10">10 sheets — 40 pages</option>
             </select>
           </div>
           <div class="field">

@@ -449,7 +449,8 @@ button:disabled:hover {
 @media (max-width: 360px) {
   .controls,
   .actions {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): a plain 1fr grows to fit the longest <select> option. */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .actions button:first-child {

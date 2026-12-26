@@ -30,6 +30,7 @@
   function opts() {
     return {
       scheme: els.scheme.value,
+      sheetsPerSignature: Number(els.sigSize.value),
       direction: els.direction.value,
       flip: els.flip.value,
       duplex: els.duplex.value,
@@ -41,6 +42,7 @@
   // Single-sided schemes (zinefold8) have no duplex/flip to configure.
   function syncSchemeUi() {
     var withBack = Impose.hasBack(els.scheme.value);
+    els.sigSizeField.hidden = els.scheme.value !== "signatures";
     els.duplexField.hidden = !withBack;
     els.flipField.hidden = !withBack;
     els.zineNote.hidden = withBack;
@@ -121,10 +123,16 @@
   function renderPlan() {
     if (!pageCount) { setStatus(""); return; }
     var o = opts();
-    var p = Impose.plan({ pageCount: pageCount, scheme: o.scheme, direction: o.direction });
+    var p = Impose.plan({ pageCount: pageCount, scheme: o.scheme, direction: o.direction,
+      sheetsPerSignature: o.sheetsPerSignature });
+    var sigCount = p.sheets[p.sheets.length - 1].signature || 0;
+    var lastSig = p.sheets.length - (sigCount - 1) * o.sheetsPerSignature;
+    var sigNote = !sigCount ? "" : " in " + sigCount + " signature" + (sigCount === 1 ? "" : "s") +
+      (sigCount > 1 && lastSig < o.sheetsPerSignature ?
+        " (the last has " + lastSig + " sheet" + (lastSig === 1 ? "" : "s") + ")" : "");
     var blankNote = p.blanks.length ? " (+" + p.blanks.length + " blank to fill the fold)" : "";
     setStatus(pageCount + " pages → " + p.sheets.length + " sheet" +
-      (p.sheets.length === 1 ? "" : "s") + ", " + p.paddedCount + " sides" + blankNote + ".");
+      (p.sheets.length === 1 ? "" : "s") + sigNote + ", " + p.paddedCount + " sides" + blankNote + ".");
   }
 
   // Reads the document fresh and updates the cached docBytes/pageCount.
@@ -207,6 +215,8 @@
 
   function bind() {
     els.scheme = document.getElementById("booklet-scheme");
+    els.sigSize = document.getElementById("booklet-sigsize");
+    els.sigSizeField = document.getElementById("booklet-sigsize-field");
     els.direction = document.getElementById("booklet-direction");
     els.paperSize = document.getElementById("booklet-papersize");
     els.duplex = document.getElementById("booklet-duplex");
@@ -225,7 +235,7 @@
     els.getDoc.addEventListener("click", getCurrentDocument);
     els.make.addEventListener("click", makeBooklet);
     els.downloadBacks.addEventListener("click", downloadBackFaces);
-    ["scheme", "direction", "flip", "duplex"].forEach(function (key) {
+    ["scheme", "sigSize", "direction", "flip", "duplex"].forEach(function (key) {
       els[key].addEventListener("change", function () {
         syncSchemeUi();
         renderPlan();
