@@ -227,6 +227,9 @@ textarea {
   display: none !important;
 }
 
+.booklet-wide {
+  grid-column: 1 / -1;
+}
 .field[hidden] {
   display: none;
 }

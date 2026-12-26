@@ -38,7 +38,30 @@ for (const d of ["rtl", "ltr"]) for (let c = 1; c <= 90; c++) {
 for (const bad of [undefined, 0, 2.5, "4"]) assert.throws(() => S(8, bad), /sheetsPerSignature/);
 assert.equal(facePlacements({ pageCount: 37, scheme: "signatures", direction: "rtl", sheetsPerSignature: 4, srcWidth: 100, srcHeight: 200, paperSize: "a4" }).length, 20);
 
+// The centre spread of each signature is flagged, including a short last one.
+for (const flip of ["short", "long"]) {
+  const faces = facePlacements({ pageCount: 37, scheme: "signatures", direction: "rtl", flip, sheetsPerSignature: 4, srcWidth: 100, srcHeight: 200 });
+  const rotateDeg = flip === "long" ? 180 : 0;
+  assert.deepEqual(faces.map((f, i) => [i, f.centreOf]).filter(([, c]) => c), [
+    [7, { signature: 1, rotateDeg }], [15, { signature: 2, rotateDeg }], [19, { signature: 3, rotateDeg }],
+  ]);
+}
+assert.ok(facePlacements({ pageCount: 8, scheme: "saddle", direction: "rtl", srcWidth: 100, srcHeight: 200 }).every((f) => !("centreOf" in f)));
+
 (async () => {
+  // Marks are optional: Helvetica is only embedded for the centre spreads, on request.
+  {
+    const src = await PDFLib.PDFDocument.create();
+    for (let n = 1; n <= 12; n++) src.addPage([100, 200]).drawText(String(n), { x: 50, y: 100 });
+    const bytes = await src.save();
+    for (const [signatureMarks, want] of [[true, [0, 0, 0, 1, 0, 1]], [undefined, [0, 0, 0, 0, 0, 0]]]) {
+      const out = await PDFLib.PDFDocument.load(await imposePdf(bytes, { pdfLib: PDFLib, scheme: "signatures", direction: "rtl", sheetsPerSignature: 2, signatureMarks }));
+      assert.deepEqual(out.getPages().map((pg) => {
+        const fonts = pg.node.Resources().lookup(PDFLib.PDFName.of("Font"));
+        return fonts ? fonts.keys().length : 0;
+      }), want);
+    }
+  }
   for (const n of [4, 5]) {
     const src = await makeTestBooklet({ pdfLib: PDFLib, scheme: "signatures", direction: "rtl", sheetsPerSignature: n, sheets: n + 1, paperSize: "a4" });
     assert.equal((await PDFLib.PDFDocument.load(src)).getPageCount(), (n + 1) * 4);

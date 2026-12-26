@@ -12,7 +12,7 @@
       // webview and GitHub Pages' ~10-min cache fetch the new files instead of
       // serving stale copies. Office add-ins reload their web assets each time the
       // pane opens, but the webview caches JS aggressively — this defeats that.
-      window.ASHAAR_ASSET_VERSION = "20261226-nested-test";
+      window.ASHAAR_ASSET_VERSION = "20261226-booklet-cues";
     </script>
     <script>
       (function (v) {
@@ -346,7 +346,7 @@
         <p class="adopt-hint" id="booklet-doc-status">No document loaded yet.</p>
 
         <section class="controls" aria-label="Booklet controls">
-          <div class="field">
+          <div class="field booklet-wide">
             <label for="booklet-scheme">Booklet form</label>
             <select id="booklet-scheme">
               <option value="saddle" selected>Single signature — all sheets nested, folded once</option>
@@ -393,7 +393,7 @@
               <option value="manual">Manual — separate fronts &amp; backs files</option>
             </select>
           </div>
-          <div class="field" id="booklet-flip-field">
+          <div class="field booklet-wide" id="booklet-flip-field">
             <label for="booklet-flip">Printer flip setting</label>
             <select id="booklet-flip">
               <option value="short" selected>Flip on short edge</option>
@@ -409,10 +409,17 @@
           little booklet. Prints single-sided — the double-sided controls above don't apply here.
         </p>
 
-        <label class="adopt-check" id="booklet-reverse-line" hidden>
-          <input type="checkbox" id="booklet-reverse">
-          Backs in reverse order (use if your printer stacks pages face up / reversed)
+        <label class="adopt-check" id="booklet-sigmarks-line" hidden>
+          <input type="checkbox" id="booklet-sigmarks">
+          Print the signature number in gray, bottom left of each signature’s centre pages
         </label>
+
+        <div id="booklet-reverse-line" hidden>
+          <label class="adopt-check">
+            <input type="checkbox" id="booklet-reverse">
+            Backs in reverse order (use if your printer stacks pages face up / reversed)
+          </label>
+        </div>
 
         <p class="adopt-hint" id="booklet-status"></p>
         <section class="actions" aria-label="Booklet output">
@@ -766,6 +773,7 @@
           "./metrics.js",
           "./impose-core.js",
           "./impose-pdf.js",
+          "./booklet-cues.js",
           "./booklet-pane.js",
           "./word-styles.js",
           "./ashaar-normal-carrier.js",

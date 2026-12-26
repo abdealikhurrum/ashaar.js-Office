@@ -31,6 +31,7 @@
     return {
       scheme: els.scheme.value,
       sheetsPerSignature: Number(els.sigSize.value),
+      signatureMarks: els.sigMarks.checked,
       direction: els.direction.value,
       flip: els.flip.value,
       duplex: els.duplex.value,
@@ -43,6 +44,7 @@
   function syncSchemeUi() {
     var withBack = Impose.hasBack(els.scheme.value);
     els.sigSizeField.hidden = els.scheme.value !== "signatures";
+    els.sigMarksLine.hidden = els.scheme.value !== "signatures";
     els.duplexField.hidden = !withBack;
     els.flipField.hidden = !withBack;
     els.zineNote.hidden = withBack;
@@ -52,6 +54,7 @@
 
   function syncDuplexUi() {
     els.reverseLine.hidden = els.duplex.value !== "manual";
+    if (window.BookletCues) BookletCues.sync();
   }
 
   function download(bytes, name) {
@@ -217,6 +220,8 @@
     els.scheme = document.getElementById("booklet-scheme");
     els.sigSize = document.getElementById("booklet-sigsize");
     els.sigSizeField = document.getElementById("booklet-sigsize-field");
+    els.sigMarks = document.getElementById("booklet-sigmarks");
+    els.sigMarksLine = document.getElementById("booklet-sigmarks-line");
     els.direction = document.getElementById("booklet-direction");
     els.paperSize = document.getElementById("booklet-papersize");
     els.duplex = document.getElementById("booklet-duplex");
@@ -231,6 +236,12 @@
     els.downloadBacks = document.getElementById("booklet-download-backs");
     els.reverse = document.getElementById("booklet-reverse");
     els.reverseLine = document.getElementById("booklet-reverse-line");
+
+    if (window.BookletCues) {
+      BookletCues.attach(els.scheme, "scheme");
+      BookletCues.attach(els.flip, "flip");
+      BookletCues.attach(els.reverse, "backs", "Order of the backs file");
+    }
 
     els.getDoc.addEventListener("click", getCurrentDocument);
     els.make.addEventListener("click", makeBooklet);
