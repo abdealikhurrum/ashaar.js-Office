@@ -157,6 +157,30 @@ async function makeSourcePdf(pageCount, width, height) {
     assert.equal(Math.round(doc.getPage(0).getHeight()), 396, "half-letter landscape height");
   }
 
+  // Completely empty source pages (no Contents entry at all) are left blank in
+  // place; pdf-lib cannot embed them, and they must not shift later pages.
+  {
+    const drawn = (doc) => doc.getPages().map((pg) => {
+      const res = pg.node.Resources();
+      const xo = res && res.lookup(PDFLib.PDFName.of("XObject"));
+      return xo ? xo.keys().length : 0;
+    });
+    const doc = await PDFLib.PDFDocument.create();
+    for (let n = 1; n <= 8; n++) {
+      const page = doc.addPage([100, 200]);
+      if (n !== 1 && n !== 4 && n !== 5) page.drawText(String(n), { x: 50, y: 100 });
+    }
+    const opts = { scheme: "saddle", direction: "rtl", flip: "short", pdfLib: PDFLib };
+    const out = await PDFLib.PDFDocument.load(await imposePdf(await doc.save(), opts));
+    // Faces: [1,8] [7,2] [3,6] [5,4], with 1, 4 and 5 empty.
+    assert.deepEqual(drawn(out), [1, 2, 2, 0], "only the non-empty pages are drawn, in their own slots");
+
+    const allEmpty = await PDFLib.PDFDocument.create();
+    allEmpty.addPage([100, 200]);
+    const blankOut = await PDFLib.PDFDocument.load(await imposePdf(await allEmpty.save(), opts));
+    assert.equal(blankOut.getPageCount(), 2, "an all-empty document still makes blank sheets");
+  }
+
   console.log("impose-pdf tests passed");
 })().catch((e) => {
   console.error(e);

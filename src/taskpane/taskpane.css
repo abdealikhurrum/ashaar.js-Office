@@ -412,7 +412,7 @@ button:disabled:hover {
 
 .templates-capture {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
 }
 
@@ -427,7 +427,7 @@ button:disabled:hover {
 
 .templates-apply-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 6px;
 }
 
