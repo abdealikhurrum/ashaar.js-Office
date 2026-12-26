@@ -47,7 +47,7 @@ assert.equal(facePlacements({ pageCount: 37, scheme: "signatures", direction: "r
   }
   // By default the test booklet needs just two sheets of paper, in every form.
   for (const [scheme, pages] of [["saddle", 8], ["signatures", 8], ["quire4", 8], ["miniquire8", 16], ["zinefold8", 16]]) {
-    const src = await makeTestBooklet({ pdfLib: PDFLib, scheme, direction: "rtl", sheetsPerSignature: 1 });
+    const src = await makeTestBooklet({ pdfLib: PDFLib, scheme, direction: "rtl", sheetsPerSignature: 2 });
     assert.equal((await PDFLib.PDFDocument.load(src)).getPageCount(), pages, scheme);
   }
   console.log("impose-signatures tests passed");
