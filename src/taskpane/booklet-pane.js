@@ -179,14 +179,14 @@
       o.pdfLib = PDFLib;
       if (o.duplex === "manual") {
         var fronts = await ImposePdf.imposePdf(docBytes, Object.assign({}, o, { faces: "fronts", reverse: false }));
-        download(fronts, "booklet-1-fronts.pdf");
+        download(fronts, ImposePdf.fileName("booklet", Object.assign({}, o, { faces: "fronts" })));
         pendingBacks = { docBytes: docBytes, opts: o };
         els.downloadBacks.hidden = false;
         els.downloadBacks.disabled = false;
         setStatus(els.status.textContent + ' Fronts downloaded — print them, reinsert the stack, then click "Download backs".');
       } else {
         var out = await ImposePdf.imposePdf(docBytes, o);
-        download(out, "booklet.pdf");
+        download(out, ImposePdf.fileName("booklet", o));
         setStatus(els.status.textContent + " Booklet PDF downloaded.");
       }
     } catch (e) {
@@ -206,7 +206,7 @@
     try {
       var backs = await ImposePdf.imposePdf(pendingBacks.docBytes,
         Object.assign({}, pendingBacks.opts, { faces: "backs" }));
-      download(backs, "booklet-2-backs.pdf");
+      download(backs, ImposePdf.fileName("booklet", Object.assign({}, pendingBacks.opts, { faces: "backs" })));
       setStatus(els.status.textContent + " Backs downloaded.");
     } catch (e) {
       console.error(e);

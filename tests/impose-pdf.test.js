@@ -1,6 +1,6 @@
 const assert = require("assert");
 const PDFLib = require("pdf-lib");
-const { imposePdf, makeTestSheet, makeTestBooklet } = require("../src/taskpane/impose-pdf");
+const { imposePdf, fileName, makeTestSheet, makeTestBooklet } = require("../src/taskpane/impose-pdf");
 
 async function makeSourcePdf(pageCount, width, height) {
   const doc = await PDFLib.PDFDocument.create();
@@ -9,6 +9,19 @@ async function makeSourcePdf(pageCount, width, height) {
     page.drawText(String(i + 1), { x: width / 2, y: height / 2, size: 24 });
   }
   return doc.save();
+}
+
+{
+  const o = { scheme: "signatures", sheetsPerSignature: 4, direction: "rtl", paperSize: "a4", flip: "long", reverse: true };
+  assert.equal(fileName("book", o), "book-sig4-rtl-A4-long.pdf");
+  assert.equal(fileName("book", { ...o, faces: "fronts" }), "book-sig4-rtl-A4-long-1fronts.pdf");
+  assert.equal(fileName("book", { ...o, faces: "backs" }), "book-sig4-rtl-A4-long-2backs-rev.pdf");
+  assert.equal(fileName("كتاب", { ...o, scheme: "saddle", flip: "short", paperSize: "halfLetter" }), "كتاب-single-rtl-Half-short.pdf");
+  assert.equal(fileName("book", { ...o, scheme: "zinefold8", direction: "ltr" }), "book-zine-ltr-A4.pdf");
+  // The longest possible hints on a very long Arabic name stay well under 255 bytes.
+  const long = fileName("ك".repeat(300), { ...o, sheetsPerSignature: 10, paperSize: "letter", flip: "short", faces: "backs" });
+  assert.equal(long, "ك".repeat(60) + "-sig10-rtl-Letter-short-2backs-rev.pdf");
+  assert.ok(Buffer.byteLength(long) < 200);
 }
 
 (async () => {
