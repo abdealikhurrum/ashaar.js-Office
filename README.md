@@ -25,7 +25,7 @@ A Microsoft Word task pane add-in for entering Arabic, Urdu, and Persian poetry 
 دے اور دل ان کو جو نہ دے مجھ کو زباں اور
 ```
 
-Ashaar.js supports `\`, `*`, or `|` between hemistiches, blank lines between stanzas, `---` between poems, and `%` for refrain marking.
+Ashaar.js supports `\`, `*`, or `|` between hemistiches, blank lines between stanzas, `---` between poems, and `%` for refrain marking. A stanza shape such as `222c%` places each row right, left, centred or side by side; see [Stanza shapes](docs/USER_GUIDE.md#stanza-shapes).
 
 ## Run locally
 

@@ -1,7 +1,7 @@
 repo=https://github.com/abdealikhurrum/ashaar-js.git
 branch=master
-commit=caf103f1c844a93a6f0393406ef44588647aee79
-date=2026-07-11T12:06:47-05:00
+commit=93e42cd91c81a175cdcd67113d1246521f14b8ad
+date=2026-12-28T17:59:10-06:00
 package=ashaar-js
-version=0.1.0
-subject=feat(justify): justifyRunsConcentrated — em-capped concentration + achievedPx (ashaar-js#7)
+version=0.2.0
+subject=Add stanza shapes and stanza numbers (0.2.0)

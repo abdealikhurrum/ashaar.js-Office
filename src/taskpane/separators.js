@@ -6,7 +6,8 @@
   }
 }(typeof globalThis !== "undefined" ? globalThis : this, function () {
   var CANONICAL = " \\ ";
-  var POEM_MARKER = /^(?:---|—|–)$/;
+  // Lines that are structure, not verse: poem breaks and stanza shapes.
+  var POEM_MARKER = /^(?:---|—|–|:shape\s+\S+)$/;
 
   // Candidate hemistich separators, in tiebreak-priority order (explicit poetry
   // separators first; the ambiguous wide-gap rule last). Each `re` is global, used

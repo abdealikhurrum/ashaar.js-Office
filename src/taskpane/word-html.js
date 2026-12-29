@@ -129,11 +129,11 @@
     return AshaarJustify.spreadTatweels(text, count);
   }
 
-  function parsePoetry(text, Ashaar) {
+  function parsePoetry(text, Ashaar, opts) {
     if (!Ashaar || typeof Ashaar.parse !== "function") {
       throw new Error("Ashaar.js is not loaded.");
     }
-    return Ashaar.parse(text || "");
+    return Ashaar.parse(text || "", { shape: (opts || {}).shape || "" });
   }
 
   function tableColumns(stanza, opts) {
@@ -587,7 +587,13 @@
     );
   }
 
+  // A single row of a stanza shape, as the one-misra bayt the HTML tables know.
+  function lineAsBayt(b) {
+    return b.type === "line" ? { type: "bayt", sadr: b.text, ajuz: null, sadrRefrain: b.isRefrain } : b;
+  }
+
   function renderBaytRow(bayt, opts, cols) {
+    bayt = lineAsBayt(bayt);
     if (cols.mode === "grid12") {
       return renderBaytRowGrid12(bayt, opts, cols);
     }
@@ -648,7 +654,7 @@
 
   function renderForWord(text, opts, Ashaar) {
     opts = opts || {};
-    var poems = parsePoetry(String(text || ""), Ashaar);
+    var poems = parsePoetry(String(text || ""), Ashaar, opts);
     if (!poems.length) return "";
     return poems.map(function (poem) {
       return poem.stanzas.map(function (stanza) {
@@ -672,7 +678,7 @@
     var misras = [];
     String(text || "").split(/\r?\n/).forEach(function (raw) {
       var line = raw.trim();
-      if (!line || /^(?:---|—|–)$/.test(line)) return;
+      if (!line || /^(?:---|—|–|:shape\s+\S+)$/.test(line)) return;
       line.split(/\s*[\\*|]\s*/).forEach(function (part) {
         var clean = part.replace(/\s*%\s*$/, "").trim();
         if (clean) misras.push(clean);
@@ -683,7 +689,7 @@
 
   function layoutTablesForPoem(text, opts, Ashaar) {
     opts = opts || {};
-    var poems = parsePoetry(String(text || ""), Ashaar);
+    var poems = parsePoetry(String(text || ""), Ashaar, opts);
     if (!poems.length) return null;
 
     var hasMultiMisra = false;
@@ -713,7 +719,7 @@
         // Center content column in M-col grid (always an even index)
         var centerMCol = 2 * Math.floor(N / 2);
 
-        var rows = stanza.bayts.map(function (bayt) {
+        var rows = stanza.bayts.map(lineAsBayt).map(function (bayt) {
           var row = [];
           for (var i = 0; i < M; i++) row.push({ text: "", align: "center" });
 
@@ -918,6 +924,10 @@
     if (opts.overrides && typeof opts.overrides === "object" && Object.keys(opts.overrides).length) payload.overrides = opts.overrides;
     if (opts.slotDecor && typeof opts.slotDecor === "object" && Object.keys(opts.slotDecor).length) payload.slotDecor = opts.slotDecor;
     if (typeof opts.widthPt === "number" && opts.widthPt > 0) payload.widthPt = opts.widthPt;
+    // One entry per table (= stanza), from poemStanzaInfo. A rebuild reads its
+    // source back from the cells, which can't say where a row stands.
+    if (Array.isArray(opts.shapes) && opts.shapes.some(Boolean)) payload.shapes = opts.shapes;
+    if (Array.isArray(opts.stanzaNumbers) && opts.stanzaNumbers.length) payload.stanzaNumbers = opts.stanzaNumbers;
     return "ashaar:" + encodeURIComponent(JSON.stringify(payload));
   }
 
@@ -932,6 +942,8 @@
       var payload = JSON.parse(decodeURIComponent(tag.slice("ashaar:".length)));
       if (!payload || typeof payload !== "object") return null;
       payload.cells = payload.cells || null;
+      payload.shapes = Array.isArray(payload.shapes) ? payload.shapes : null;
+      payload.stanzaNumbers = Array.isArray(payload.stanzaNumbers) ? payload.stanzaNumbers : null;
       payload.overrides = (payload.overrides && typeof payload.overrides === "object") ? payload.overrides : {};
       payload.slotDecor = (payload.slotDecor && typeof payload.slotDecor === "object") ? payload.slotDecor : {};
       payload.runFonts = (payload.runFonts && typeof payload.runFonts === "object") ? payload.runFonts : null;
@@ -1294,6 +1306,94 @@
   // ── OOXML table rendering ────────────────────────────────────────────────
 
   var BASE_CPM = 6; // baseline grid columns per misra
+  var SHAPED_ALIGN = "left"; // Word reads "left" in a bidi paragraph as its start: the right
+  var MAX_GRID = 63; // Word's limit on table columns
+
+  // ── Stanza shapes and stanza numbers ─────────────────────────────────────
+  // A shaped stanza (Ashaar.js ":shape") gives every misra one width and stands
+  // its single rows right, left or centred. A numbered poem gets a narrow
+  // spacing cell at both ends of every row; the first holds the number.
+
+  function isShapedStanza(stanza) {
+    return (stanza.bayts || []).some(function (b) { return b.type === "line" || b.shaped; });
+  }
+
+  // Layout modes such as "stacked" describe plain couplets, not shaped stanzas.
+  function stanzaOpts(stanza, opts) {
+    return isShapedStanza(stanza) ? Object.assign({}, opts, { layoutMode: "balanced" }) : (opts || {});
+  }
+
+  // opts.numbers: the first number (each poem starts again from it), or an array
+  // with the number of every table, as a tag stores it.
+  function isNumbered(opts) {
+    var n = (opts || {}).numbers;
+    return Array.isArray(n) ? n.length > 0 : !isNaN(parseInt(n, 10));
+  }
+
+  // The shape a parsed stanza was laid out by, one character per row, or null.
+  function stanzaShape(stanza) {
+    if (!isShapedStanza(stanza)) return null;
+    var rows = stanza.bayts.map(function (b) {
+      if (b.type === "row") return null;
+      if (b.type === "line") return b.pos + (b.isRefrain ? "%" : "");
+      if (!b.ajuz) return "c" + (b.sadrRefrain ? "%" : "");
+      return "2" + (b.sadrRefrain && b.ajuzRefrain ? "%" : "");
+    });
+    return rows.indexOf(null) === -1 ? rows.join("") : null;
+  }
+
+  // What a tag must remember about each table besides its text:
+  // { shapes, stanzaNumbers }, each an array with one entry per table or null.
+  function poemStanzaInfo(text, opts, Ashaar) {
+    var shapes = [], numbers = [];
+    var given = (opts || {}).numbers;
+    parsePoetry(String(text || ""), Ashaar, opts).forEach(function (poem) {
+      poem.stanzas.forEach(function (stanza, i) {
+        shapes.push(stanzaShape(stanza));
+        if (!isNumbered(opts)) return;
+        var t = numbers.length;
+        numbers.push(!Array.isArray(given) ? parseInt(given, 10) + i
+          : t < given.length ? given[t] : numbers[t - 1] + 1);
+      });
+    });
+    return { shapes: shapes.some(Boolean) ? shapes : null, stanzaNumbers: numbers.length ? numbers : null };
+  }
+
+  function arabicDigits(n) {
+    return String(n).replace(/[0-9]/g, function (d) { return String.fromCharCode(0x0660 + Number(d)); });
+  }
+
+  // Columns of a stanza table: N misras of `cpm` columns, gaps of `gapCols`, and
+  // an `edge` on each side for numbers. body = GRID without the edges.
+  function gridColumns(N, gapWidth, shaped, numbered) {
+    function columns(cpm) {
+      var gapCols = Math.max(1, Math.round(Number(gapWidth || 1))) * cpm / BASE_CPM;
+      var edge = numbered ? cpm / BASE_CPM : 0;
+      var body = N * cpm + (N - 1) * gapCols;
+      return { cpm: cpm, gapCols: gapCols, edge: edge, body: body, GRID: body + 2 * edge };
+    }
+    var fine = shaped ? columns(2 * BASE_CPM) : null;
+    return fine && fine.GRID <= MAX_GRID ? fine : columns(BASE_CPM);
+  }
+
+  // Blank columns before (visual right) and after a single row. Right and left
+  // rows stand a third of a misra apart, as in Ashaar.js.
+  function linePads(si, pos) {
+    var pad = Math.max(0, si.body - si.cpm);
+    var before = Math.floor(pad / 2);
+    if (pos === "r") before -= si.cpm / BASE_CPM;
+    if (pos === "l") before += si.cpm / BASE_CPM;
+    return [before, pad - before];
+  }
+
+  // The column spans of a row of misras.
+  function misraRowSpans(bayt, texts, si, opts) {
+    var K = texts.length;
+    var content = si.body - (K - 1) * si.gapCols;
+    if (bayt.shaped) return [content / 2, content / 2];
+    return (K === si.N && si.colSpans) ? si.colSpans
+      : misraSpans(texts, content, (opts || {})._justifyCtx || null);
+  }
 
   function escapeXml(s) {
     return String(s || "")
@@ -1330,6 +1430,7 @@
   // same width and every ajuz column is the same width, while the sadr>ajuz
   // asymmetry is preserved. Returns null when no full rows exist.
   function stanzaColSpans(stanza, si, opts) {
+    if (si.shaped) return null;
     var N = si.N;
     var ctx = (opts || {})._justifyCtx || null;
     var maxW = [];
@@ -1350,7 +1451,6 @@
   }
 
   function stanzaGridInfo(stanza, opts, textWidthTwips) {
-    var gapCols = Math.max(1, Math.round(Number((opts || {}).gapWidth || 1)));
     var N = 0;
     stanza.bayts.forEach(function (b) {
       if (b.type === "row" && b.misras) N = Math.max(N, b.misras.length);
@@ -1358,10 +1458,10 @@
       else N = Math.max(N, 1);
     });
     N = Math.max(N, 2);
-    var GRID = N * BASE_CPM + (N - 1) * gapCols;
-    var contentCols = N * BASE_CPM;
-    var colWidthTwips = Math.max(1, Math.round(textWidthTwips / GRID));
-    return { N: N, GRID: GRID, gapCols: gapCols, contentCols: contentCols, cwt: colWidthTwips };
+    var shaped = isShapedStanza(stanza);
+    var g = gridColumns(N, (opts || {}).gapWidth, shaped, isNumbered(opts));
+    return { N: N, GRID: g.GRID, body: g.body, edge: g.edge, cpm: g.cpm, gapCols: g.gapCols,
+      contentCols: N * g.cpm, cwt: Math.max(1, Math.round(textWidthTwips / g.GRID)), shaped: shaped };
   }
 
   function tblBordersXml() {
@@ -1561,41 +1661,38 @@
     function gapTc() { return tcXml(gapCols, cwt, null); }
     function padTc(p) { return p > 0 ? tcXml(p, cwt, null) : ""; }
 
-    // Solo misra is the SAME width as an ordinary misra (BASE_CPM columns),
+    // Solo misra is the SAME width as an ordinary misra (si.cpm columns),
     // centred, with empty pad cells flanking it — not a single full-grid cell.
     // In a marsiya (centered solo line + paired refrain lines) a full-grid cell
     // stretched those lines across the whole table width, which looked wrong;
     // they should match the width of the other misras. Spans still sum to
-    // si.GRID (left pad + BASE_CPM + right pad), so fixed table layout stays valid.
+    // si.body (pad + si.cpm + pad), so fixed table layout stays valid.
     // indTwips: right-indent passed through to misraParaXml for stacked ajuz offset
-    function soloRow(text, isRefrain, indTwips) {
-      var span = BASE_CPM;
-      var pad = Math.max(0, si.GRID - span);
-      var left = Math.floor(pad / 2);
-      var right = pad - left;
-      var para = misraParaXml(justify(text, span), "center", isRefrain, opts, indTwips || 0);
-      return "<w:tr>" + padTc(left) + tcXml(span, cwt, para) + padTc(right) + "</w:tr>";
+    // pos: "r" / "l" for a row of a stanza shape that stands right or left
+    function soloRow(text, isRefrain, indTwips, pos) {
+      var span = si.cpm;
+      var pads = linePads(si, pos);
+      var align = pos === "r" || pos === "l" ? SHAPED_ALIGN : "center";
+      var para = misraParaXml(justify(text, span), align, isRefrain, opts, indTwips || 0);
+      return "<w:tr>" + padTc(pads[0]) + tcXml(span, cwt, para) + padTc(pads[1]) + "</w:tr>";
     }
 
     function misraRow(texts, refrains) {
       var K = texts.length;
-      // Full available content width (GRID minus gaps) so partial rows fill the table width.
-      // The gap boundary lands on a gridCol boundary, giving Word layout flexibility.
-      var kContentCols = si.GRID - (K - 1) * gapCols;
       // Full rows (K === N) use the stanza-wide shared spans so columns align across
-      // rows; partial rows fall back to their own proportional split.
-      var spans = (K === si.N && si.colSpans)
-        ? si.colSpans
-        : misraSpans(texts, kContentCols, (opts || {})._justifyCtx || null);
+      // rows; partial rows fall back to their own proportional split of the body.
+      var spans = misraRowSpans(bayt, texts, si, opts);
       var cells = "";
       for (var i = 0; i < K; i++) {
-        var align = i === 0 ? "right" : i === K - 1 ? "left" : "center";
+        var align = bayt.shaped ? SHAPED_ALIGN : i === 0 ? "right" : i === K - 1 ? "left" : "center";
         var px = textWidthPx > 0 ? (spans[i] / si.GRID) * textWidthPx : 0;
         cells += tcXml(spans[i], cwt, misraParaXml(justifyText(texts[i], opts, px), align, refrains[i], opts));
         if (i < K - 1) cells += gapTc();
       }
       return "<w:tr>" + cells + "</w:tr>";
     }
+
+    if (bayt.type === "line") return soloRow(bayt.text, !!bayt.isRefrain, 0, bayt.pos);
 
     if (bayt.type === "row") {
       var misras = bayt.misras || [];
@@ -1640,6 +1737,7 @@
     var stacked = (opts || {}).layoutMode === "stacked";
     function solo() { return ["g", "c", "g"]; }
     function misra(K) { var r = []; for (var i = 0; i < K; i++) { r.push("c"); if (i < K - 1) r.push("g"); } return r; }
+    if (bayt.type === "line") return [solo()];
     if (bayt.type === "row") {
       var K = (bayt.misras || []).length;
       if (K === 0) return [];
@@ -1654,14 +1752,16 @@
 
   function stanzaCellPattern(stanza, opts) {
     var rows = [];
+    var rowOpts = stanzaOpts(stanza, opts);
+    var edge = isNumbered(opts) ? ["g"] : [];
     (stanza.bayts || []).forEach(function (b) {
-      baytCellPatternRows(b, opts).forEach(function (r) { rows.push(r); });
+      baytCellPatternRows(b, rowOpts).forEach(function (r) { rows.push(edge.concat(r, edge)); });
     });
     return rows;
   }
 
   function poemCellPatterns(text, opts, Ashaar) {
-    var poems = parsePoetry(String(text || ""), Ashaar);
+    var poems = parsePoetry(String(text || ""), Ashaar, opts);
     var pats = [];
     poems.forEach(function (poem) {
       (poem.stanzas || []).forEach(function (stanza) { pats.push(stanzaCellPattern(stanza, opts)); });
@@ -1700,22 +1800,17 @@
     var N = si.N, gapCols = si.gapCols;
     var stacked = (opts || {}).layoutMode === "stacked";
 
-    function soloCells() {
-      var span = BASE_CPM;
-      var pad = Math.max(0, si.GRID - span);
-      var left = Math.floor(pad / 2), right = pad - left;
+    function soloCells(pos) {
+      var pads = linePads(si, pos);
       var out = [];
-      if (left > 0) out.push({ kind: "spacing", span: left });
-      out.push({ kind: "content", span: span });
-      if (right > 0) out.push({ kind: "spacing", span: right });
+      if (pads[0] > 0) out.push({ kind: "spacing", span: pads[0] });
+      out.push({ kind: "content", span: si.cpm });
+      if (pads[1] > 0) out.push({ kind: "spacing", span: pads[1] });
       return out;
     }
     function misraCells(texts) {
       var K = texts.length;
-      var kContentCols = si.GRID - (K - 1) * gapCols;
-      var spans = (K === si.N && si.colSpans)
-        ? si.colSpans
-        : misraSpans(texts, kContentCols, (opts || {})._justifyCtx || null);
+      var spans = misraRowSpans(bayt, texts, si, opts);
       var out = [];
       for (var i = 0; i < K; i++) {
         out.push({ kind: "content", span: spans[i] });
@@ -1724,6 +1819,7 @@
       return out;
     }
 
+    if (bayt.type === "line") return [soloCells(bayt.pos)];
     if (bayt.type === "row") {
       var misras = bayt.misras || [];
       var K = misras.length;
@@ -1745,13 +1841,15 @@
   // textWidthTwips only feeds stanzaGridInfo's cwt (unused here); any positive
   // value works.
   function stanzaCellGeometry(stanza, opts, textWidthTwips) {
+    opts = stanzaOpts(stanza, opts);
     var si = stanzaGridInfo(stanza, opts, textWidthTwips || 9360);
     si.colSpans = stanzaColSpans(stanza, si, opts);
     var rows = [];
+    var edge = si.edge > 0 ? [{ kind: "spacing", span: si.edge }] : [];
     (stanza.bayts || []).forEach(function (bayt) {
       baytCellGeometryRows(bayt, si, opts).forEach(function (rowCells) {
         var col = 0;
-        rows.push(rowCells.map(function (c) {
+        rows.push(edge.concat(rowCells, edge).map(function (c) {
           var e = { kind: c.kind, col: col, span: c.span };
           col += c.span;
           return e;
@@ -1763,7 +1861,7 @@
 
   // Per-stanza geometry for a whole poem source (parallels poemCellPatterns).
   function poemCellGeometry(text, opts, Ashaar, textWidthTwips) {
-    var poems = parsePoetry(String(text || ""), Ashaar);
+    var poems = parsePoetry(String(text || ""), Ashaar, opts);
     var out = [];
     poems.forEach(function (poem) {
       (poem.stanzas || []).forEach(function (stanza) {
@@ -1773,7 +1871,19 @@
     return out;
   }
 
-  function stanzaTableOoxml(stanza, opts, textWidthTwips) {
+  // The cell at either end of a numbered poem's rows. No side margins: the
+  // column is narrow, and a two-digit number must not wrap.
+  function edgeTcXml(si, opts, number) {
+    var para = number === undefined || number === null ? "<w:p/>"
+      : misraParaXml(arabicDigits(number), "center", false, Object.assign({}, opts, { justifyMode: "none" }));
+    return "<w:tc><w:tcPr>" +
+      '<w:gridSpan w:val="' + si.edge + '"/><w:tcW w:w="' + (si.edge * si.cwt) + '" w:type="dxa"/>' +
+      '<w:noWrap/><w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tcMar>' +
+      '<w:vAlign w:val="bottom"/></w:tcPr>' + para + "</w:tc>";
+  }
+
+  function stanzaTableOoxml(stanza, opts, textWidthTwips, number) {
+    opts = stanzaOpts(stanza, opts);
     var si = stanzaGridInfo(stanza, opts, textWidthTwips);
     si.colSpans = stanzaColSpans(stanza, si, opts); // shared spans → columns align across rows
     // Fixed layout + a definite width make the shared grid rigid: Word uses the
@@ -1791,6 +1901,12 @@
     var rows = stanza.bayts.map(function (bayt) {
       return baytRowsOoxml(bayt, si, opts);
     }).filter(Boolean).join("");
+    if (si.edge > 0) {
+      var blank = edgeTcXml(si, opts);
+      rows = rows.split("<w:tr>").slice(1).map(function (row, i) {
+        return "<w:tr>" + (i === 0 ? edgeTcXml(si, opts, number) : blank) + row.replace("</w:tr>", blank + "</w:tr>");
+      }).join("");
+    }
     return "<w:tbl>" + tblPr + tblGridXml(si.GRID, si.cwt) + rows + "</w:tbl>";
   }
 
@@ -1886,12 +2002,13 @@
   function renderForWordOoxml(text, opts, Ashaar, textWidthTwips) {
     opts = opts || {};
     var twips = (textWidthTwips > 0) ? textWidthTwips : 9360;
-    var poems = parsePoetry(String(text || ""), Ashaar);
+    var poems = parsePoetry(String(text || ""), Ashaar, opts);
     if (!poems.length) return "";
     var tables = [];
+    var numbers = poemStanzaInfo(text, opts, Ashaar).stanzaNumbers || [];
     poems.forEach(function (poem) {
       poem.stanzas.forEach(function (stanza) {
-        tables.push(stanzaTableOoxml(stanza, opts, twips));
+        tables.push(stanzaTableOoxml(stanza, opts, twips, numbers[tables.length]));
       });
     });
     return tables.join(separatorParaXml(opts.separatorPt));
@@ -1971,6 +2088,11 @@
     kashidaExpansionFraction: kashidaExpansionFraction,
     mehrElongate: mehrElongate,
     renderForWordOoxml: renderForWordOoxml,
+    poemStanzaInfo: poemStanzaInfo,
+    isShapedStanza: isShapedStanza,
+    isNumbered: isNumbered,
+    gridColumns: gridColumns,
+    arabicDigits: arabicDigits,
     stanzaCellPattern: stanzaCellPattern,
     poemCellPatterns: poemCellPatterns,
     cellPatternsEqual: cellPatternsEqual,

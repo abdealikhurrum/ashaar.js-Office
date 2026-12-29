@@ -39,6 +39,43 @@ Example:
 ہم ہیں مشتاق اور وہ بیزار \ یا الٰہی یہ ماجرا کیا ہے
 ```
 
+### Stanza shapes
+
+When the rows of a stanza are not all alike, type a shape in **Stanza shape**, under the
+poetry box in **Ashaar.js Convert**. It has one letter for each row:
+
+| Letter | Row |
+|---|---|
+| `r` | one misra, to the right |
+| `l` | one misra, to the left |
+| `c` | one misra, centred |
+| `2` | two misras side by side |
+| `%` | after any of these: a refrain (coloured) |
+
+For example, `222c%` is three couplets and a centred refrain:
+
+```
+هذا مكان المصرع الأول \ هذا مكان المصرع الثاني
+هذا مكان المصرع الثالث \ هذا مكان المصرع الرابع
+هذا مكان المصرع الخامس \ هذا مكان المصرع السادس
+هذا مكان اللازمة
+```
+
+- Write misras one to a line, or with separators. The shape alone decides the rows.
+- The shape starts again at each stanza, and repeats if the stanza is longer.
+- Every misra of a shaped stanza gets the same width.
+- To lay out one stanza differently, put a line such as `:shape cc` above it, or partway
+  through it. It lasts until a blank line or the next `:shape` line.
+- **Number stanzas from** puts a number beside the first row of each stanza, counting from
+  the number you type. Numbering starts again after `---`. It works without a shape too.
+
+The poem remembers its shapes and numbers when you **Apply** or **Re-render**. To change
+the shape of a poem already in the document, click inside it, press **Re-render**, edit the
+`:shape` lines that appear in the poetry box, then press **Replace Selection**.
+
+*Insert as Paragraphs* follows the shape but leaves out the numbers. The **Layout** setting
+does not apply to shaped stanzas.
+
 ## Shared formatting controls
 
 These sit at the top of the pane and apply to whatever you insert:
