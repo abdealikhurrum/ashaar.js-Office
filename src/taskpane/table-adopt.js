@@ -38,8 +38,9 @@
     opts = opts || {};
     var ltr = opts.direction === "ltr";
     var lines = [];
-    var shape = opts.shape ? String(opts.shape).match(/[rlc2]%?/g) : null;
+    var shape = opts.shape ? String(opts.shape).match(/[rlc2]%?|\./g) : null;
     var rowShapes = [];
+    var shapeAt = 0; // the line the shape starts above
     (rows || []).forEach(function (row, r) {
       var cells = (row || []).map(cleanCell);
       if (ltr) cells = cells.slice().reverse();
@@ -47,9 +48,10 @@
       if (opts.numbered) nonEmpty = nonEmpty.filter(function (c) { return !/^[0-9\u0660-\u0669\u06F0-\u06F9]+$/.test(c); });
       if (!nonEmpty.length) return;
       lines.push(nonEmpty.join(" \\ "));
-      if (shape) rowShapes.push(rowShape(shape[r], nonEmpty.length));
+      if (shape && shape[r] === "." && !rowShapes.length) shapeAt = lines.length;
+      else if (shape) rowShapes.push(rowShape(shape[r], nonEmpty.length));
     });
-    if (rowShapes.length) lines.unshift(":shape " + rowShapes.join(""));
+    if (rowShapes.length) lines.splice(shapeAt, 0, ":shape " + rowShapes.join(""));
     return lines.join("\n");
   }
 

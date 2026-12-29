@@ -19,10 +19,10 @@ const render = (src, opts) => tables(W.renderForWordOoxml(src, opts, Ashaar, 936
 
 // Rows: right and left stand a third of a misra apart, centred halfway between.
 {
-  const [t] = render(stanza(5), { shape: "rlc2", gapWidth: 2 });
+  const [t] = render(stanza(5), { shape: "rlc2", gapWidth: 4 });
   const got = rows(t).map((r) => cells(r).map(span));
-  assert.deepEqual(got, [[6, 12, 10], [10, 12, 6], [8, 12, 8], [12, 4, 12]]);
-  assert.equal(grid(t), 28);
+  assert.deepEqual(got, [[4, 6, 6], [6, 6, 4], [5, 6, 5], [6, 4, 6]]);
+  assert.equal(grid(t), 16, "the same 16 columns as an unshaped couplet");
 }
 
 // Every misra has one width, however long, and refrains are red.
@@ -66,6 +66,8 @@ const poems = [
   [`${stanza(4)}\n\n:shape rl\n${stanza(2, 4)}`, { gapWidth: 1, numbers: "1" }],
   [`الف \\ با\n\n:shape 2c\n${stanza(3, 4)}\n---\nزا \\ سين`, { numbers: "5" }],
   [stanza(5), { shape: "2%", gapWidth: 20 }],
+  [`الف \\ با \\ تا\n:shape 2r\n${stanza(3, 4)}`, { gapWidth: 3 }],
+  [`الف \\ با\nتا\n:shape rl%\n${stanza(2, 4)}`, { numbers: "2" }],
 ];
 poems.forEach(([src, opts], n) => {
   const made = render(src, opts);

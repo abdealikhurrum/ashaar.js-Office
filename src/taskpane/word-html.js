@@ -1307,7 +1307,6 @@
 
   var BASE_CPM = 6; // baseline grid columns per misra
   var SHAPED_ALIGN = "left"; // Word reads "left" in a bidi paragraph as its start: the right
-  var MAX_GRID = 63; // Word's limit on table columns
 
   // ── Stanza shapes and stanza numbers ─────────────────────────────────────
   // A shaped stanza (Ashaar.js ":shape") gives every misra one width and stands
@@ -1331,15 +1330,13 @@
   }
 
   // The shape a parsed stanza was laid out by, one character per row, or null.
+  // "." stands for a plain row above the stanza's first ":shape" line.
   function stanzaShape(stanza) {
     if (!isShapedStanza(stanza)) return null;
-    var rows = stanza.bayts.map(function (b) {
-      if (b.type === "row") return null;
+    return stanza.bayts.map(function (b) {
       if (b.type === "line") return b.pos + (b.isRefrain ? "%" : "");
-      if (!b.ajuz) return "c" + (b.sadrRefrain ? "%" : "");
-      return "2" + (b.sadrRefrain && b.ajuzRefrain ? "%" : "");
-    });
-    return rows.indexOf(null) === -1 ? rows.join("") : null;
+      return b.shaped ? "2" + (b.sadrRefrain && b.ajuzRefrain ? "%" : "") : ".";
+    }).join("");
   }
 
   // What a tag must remember about each table besides its text:
@@ -1363,26 +1360,21 @@
     return String(n).replace(/[0-9]/g, function (d) { return String.fromCharCode(0x0660 + Number(d)); });
   }
 
-  // Columns of a stanza table: N misras of `cpm` columns, gaps of `gapCols`, and
-  // an `edge` on each side for numbers. body = GRID without the edges.
-  function gridColumns(N, gapWidth, shaped, numbered) {
-    function columns(cpm) {
-      var gapCols = Math.max(1, Math.round(Number(gapWidth || 1))) * cpm / BASE_CPM;
-      var edge = numbered ? cpm / BASE_CPM : 0;
-      var body = N * cpm + (N - 1) * gapCols;
-      return { cpm: cpm, gapCols: gapCols, edge: edge, body: body, GRID: body + 2 * edge };
-    }
-    var fine = shaped ? columns(2 * BASE_CPM) : null;
-    return fine && fine.GRID <= MAX_GRID ? fine : columns(BASE_CPM);
+  // Columns of a stanza table, shaped or not: N misras of BASE_CPM columns and
+  // the gaps between them (6 + 4 + 6 = 16 for a couplet at the default gap),
+  // plus an `edge` on each side for numbers. body = GRID without the edges.
+  function gridColumns(N, gapWidth, numbered) {
+    var gapCols = Math.max(1, Math.round(Number(gapWidth || 1)));
+    var edge = numbered ? 1 : 0;
+    var body = N * BASE_CPM + (N - 1) * gapCols;
+    return { gapCols: gapCols, edge: edge, body: body, GRID: body + 2 * edge };
   }
 
   // Blank columns before (visual right) and after a single row. Right and left
   // rows stand a third of a misra apart, as in Ashaar.js.
   function linePads(si, pos) {
-    var pad = Math.max(0, si.body - si.cpm);
-    var before = Math.floor(pad / 2);
-    if (pos === "r") before -= si.cpm / BASE_CPM;
-    if (pos === "l") before += si.cpm / BASE_CPM;
+    var pad = Math.max(0, si.body - BASE_CPM);
+    var before = Math.floor(pad / 2) + (pos === "r" ? -1 : pos === "l" ? 1 : 0);
     return [before, pad - before];
   }
 
@@ -1390,7 +1382,7 @@
   function misraRowSpans(bayt, texts, si, opts) {
     var K = texts.length;
     var content = si.body - (K - 1) * si.gapCols;
-    if (bayt.shaped) return [content / 2, content / 2];
+    if (bayt.shaped) return [Math.ceil(content / 2), Math.floor(content / 2)];
     return (K === si.N && si.colSpans) ? si.colSpans
       : misraSpans(texts, content, (opts || {})._justifyCtx || null);
   }
@@ -1459,9 +1451,9 @@
     });
     N = Math.max(N, 2);
     var shaped = isShapedStanza(stanza);
-    var g = gridColumns(N, (opts || {}).gapWidth, shaped, isNumbered(opts));
-    return { N: N, GRID: g.GRID, body: g.body, edge: g.edge, cpm: g.cpm, gapCols: g.gapCols,
-      contentCols: N * g.cpm, cwt: Math.max(1, Math.round(textWidthTwips / g.GRID)), shaped: shaped };
+    var g = gridColumns(N, (opts || {}).gapWidth, isNumbered(opts));
+    return { N: N, GRID: g.GRID, body: g.body, edge: g.edge, gapCols: g.gapCols,
+      contentCols: N * BASE_CPM, cwt: Math.max(1, Math.round(textWidthTwips / g.GRID)), shaped: shaped };
   }
 
   function tblBordersXml() {
@@ -1661,16 +1653,16 @@
     function gapTc() { return tcXml(gapCols, cwt, null); }
     function padTc(p) { return p > 0 ? tcXml(p, cwt, null) : ""; }
 
-    // Solo misra is the SAME width as an ordinary misra (si.cpm columns),
+    // Solo misra is the SAME width as an ordinary misra (BASE_CPM columns),
     // centred, with empty pad cells flanking it — not a single full-grid cell.
     // In a marsiya (centered solo line + paired refrain lines) a full-grid cell
     // stretched those lines across the whole table width, which looked wrong;
     // they should match the width of the other misras. Spans still sum to
-    // si.body (pad + si.cpm + pad), so fixed table layout stays valid.
+    // si.body (pad + BASE_CPM + pad), so fixed table layout stays valid.
     // indTwips: right-indent passed through to misraParaXml for stacked ajuz offset
     // pos: "r" / "l" for a row of a stanza shape that stands right or left
     function soloRow(text, isRefrain, indTwips, pos) {
-      var span = si.cpm;
+      var span = BASE_CPM;
       var pads = linePads(si, pos);
       var align = pos === "r" || pos === "l" ? SHAPED_ALIGN : "center";
       var para = misraParaXml(justify(text, span), align, isRefrain, opts, indTwips || 0);
@@ -1804,7 +1796,7 @@
       var pads = linePads(si, pos);
       var out = [];
       if (pads[0] > 0) out.push({ kind: "spacing", span: pads[0] });
-      out.push({ kind: "content", span: si.cpm });
+      out.push({ kind: "content", span: BASE_CPM });
       if (pads[1] > 0) out.push({ kind: "spacing", span: pads[1] });
       return out;
     }
@@ -2092,6 +2084,7 @@
     isShapedStanza: isShapedStanza,
     isNumbered: isNumbered,
     gridColumns: gridColumns,
+    BASE_CPM: BASE_CPM,
     arabicDigits: arabicDigits,
     stanzaCellPattern: stanzaCellPattern,
     poemCellPatterns: poemCellPatterns,

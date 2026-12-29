@@ -66,13 +66,13 @@
     // actual render; otherwise the needed width (which now floors the table
     // width) is overestimated and tables come out too wide.
     var N = Math.max(maxByPos.length, 2);
-    var grid = AshaarWord.gridColumns(N, opts.gapWidth, false, numbered);
+    var grid = AshaarWord.gridColumns(N, opts.gapWidth, numbered);
     var sumContent = maxByPos.reduce(function (a, b) { return a + b; }, 0) / headroom;
-    var needed = sumContent * grid.GRID / (N * grid.cpm);
+    var needed = sumContent * grid.GRID / (N * AshaarWord.BASE_CPM);
     if (shapedMax) {
-      var sg = AshaarWord.gridColumns(2, opts.gapWidth, true, numbered);
+      var sg = AshaarWord.gridColumns(2, opts.gapWidth, numbered);
       var cellMargins = 2 * 5.76 * 96 / 72; // Word's default side margins, px
-      needed = Math.max(needed, (shapedMax / headroom + cellMargins) * sg.GRID / sg.cpm);
+      needed = Math.max(needed, (shapedMax / headroom + cellMargins) * sg.GRID / AshaarWord.BASE_CPM);
     }
     return Math.round(needed * 1440 / 96);
   }
