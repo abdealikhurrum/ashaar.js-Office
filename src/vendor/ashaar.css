@@ -191,6 +191,36 @@
   width: 100%;
 }
 
+/* ── Stanza shapes: ashaar.js sets the width of each misra ───────────── */
+.ashaar--shaped .ashaar-bayt {
+  box-sizing:      border-box;
+  justify-content: center;
+}
+.ashaar--shaped .ashaar-bayt:not(.ashaar-bayt--solo) .ashaar-misra {
+  flex:       none;
+  max-width:  100%;
+  text-align: right;
+}
+.ashaar--shaped .ashaar-bayt--c:not(.ashaar-bayt--solo) .ashaar-misra {
+  text-align: center;
+}
+.ashaar--shaped.ashaar--justify .ashaar-misra {
+  text-align-last: justify;
+}
+
+/* ── Stanza numbers, in the margin beside the first two lines ────────── */
+.ashaar-stanza {
+  position: relative;
+}
+.ashaar--numbered {
+  padding-inline: 1.75em;
+}
+.ashaar-number {
+  position: absolute;
+  inset-inline-end: -1.5em;
+  top: calc(var(--ashaar-line-height) * 0.5em);
+}
+
 /* ── Refrain colouring ────────────────────────────────────────────────── */
 
 .ashaar-misra--refrain {

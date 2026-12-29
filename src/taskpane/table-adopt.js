@@ -15,23 +15,43 @@
       .trim();
   }
 
+  // The shape of a row that now holds `count` misras: its own if that still fits.
+  function rowShape(own, count) {
+    var single = own && own.charAt(0) !== "2";
+    if (own && (single ? 1 : 2) === count) return own;
+    var refrain = own && own.length > 1 ? "%" : "";
+    var out = "";
+    for (; count > 1; count -= 2) out += "2" + refrain;
+    return count ? out + "c" + refrain : out;
+  }
+
   // Reconstruct canonical Ashaar source from a table's cells.
   //   rows: array of rows; each row = array of cell texts in LOGICAL (document) order.
   //   opts.direction: "rtl" (default) keeps logical order (logical-first = visual right
   //     = sadr); "ltr" reverses each row so the visual-right cell becomes sadr.
   // One table → one stanza: rows join with "\n". Per row, by non-empty cell count K:
   //   0 → skip, 1 → bare solo line, 2 → "sadr \ ajuz", 3+ → "m1 \ m2 \ …".
+  //   opts.shape: the table's stanza shape, one character per row. It comes back as
+  //     a ":shape" line, corrected where rows were added, removed or refilled.
+  //   opts.numbered: drop cells that hold only a number (the stanza number).
   function adoptTableToSource(rows, opts) {
     opts = opts || {};
     var ltr = opts.direction === "ltr";
     var lines = [];
-    (rows || []).forEach(function (row) {
+    var shape = opts.shape ? String(opts.shape).match(/[rlc2]%?|\./g) : null;
+    var rowShapes = [];
+    var shapeAt = 0; // the line the shape starts above
+    (rows || []).forEach(function (row, r) {
       var cells = (row || []).map(cleanCell);
       if (ltr) cells = cells.slice().reverse();
       var nonEmpty = cells.filter(function (c) { return c.length > 0; });
+      if (opts.numbered) nonEmpty = nonEmpty.filter(function (c) { return !/^[0-9\u0660-\u0669\u06F0-\u06F9]+$/.test(c); });
       if (!nonEmpty.length) return;
       lines.push(nonEmpty.join(" \\ "));
+      if (shape && shape[r] === "." && !rowShapes.length) shapeAt = lines.length;
+      else if (shape) rowShapes.push(rowShape(shape[r], nonEmpty.length));
     });
+    if (rowShapes.length) lines.splice(shapeAt, 0, ":shape " + rowShapes.join(""));
     return lines.join("\n");
   }
 

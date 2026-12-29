@@ -85,6 +85,8 @@
   function baytToRow(bayt, N) {
     var cols, i, j;
 
+    if (bayt.type === "line") return { solo: true, text: bayt.text, isRefrain: !!bayt.isRefrain, pos: bayt.pos };
+
     if (bayt.type === "row") {
       var misras = bayt.misras || [];
       var K = misras.length;
@@ -146,8 +148,12 @@
   }
 
   function soloParaXml(row, opts, afterPt, textWidthPx) {
-    // Schema order: bidi(17) → spacing(20) → jc(25)
-    return '<w:p><w:pPr><w:bidi/>' + spacingAttr(afterPt) + '<w:jc w:val="center"/>' + "</w:pPr>" +
+    // Schema order: bidi(17) → spacing(20) → ind(23) → jc(25)
+    // A right or left row of a stanza shape is centred in a line cut short on the
+    // other side. In a bidi paragraph w:left is the start, which is the right.
+    var side = row.pos === "r" ? "right" : row.pos === "l" ? "left" : "";
+    var ind = side ? "<w:ind w:" + side + '="' + Math.round(textWidthPx * 15 / 6) + '"/>' : "";
+    return '<w:p><w:pPr><w:bidi/>' + spacingAttr(afterPt) + ind + '<w:jc w:val="center"/>' + "</w:pPr>" +
       textRun(row.text, opts, row.isRefrain, textWidthPx) + "</w:p>";
   }
 
@@ -157,7 +163,7 @@
   function poemToOoxml(source, opts, Ashaar, textWidth) {
     opts = opts || {};
     if (!Ashaar || typeof Ashaar.parse !== "function") throw new Error("Ashaar.js not loaded.");
-    var poems = Ashaar.parse(String(source || ""));
+    var poems = Ashaar.parse(String(source || ""), { shape: opts.shape || "" });
     var paras = [];
 
     poems.forEach(function (poem, poemIdx) {

@@ -22,6 +22,8 @@
   var justifyActions = document.getElementById("justify-actions");
   var fontsStrip = document.getElementById("fonts-strip");
   var bandhCount = document.getElementById("bandh-count");
+  var stanzaShape = document.getElementById("stanza-shape");
+  var stanzaNumbers = document.getElementById("stanza-numbers");
   var misraCount = document.getElementById("misra-count");
   var layoutPreset = document.getElementById("layout-preset");
   var layoutSpec = document.getElementById("layout-spec");
@@ -40,30 +42,39 @@
   function neededTableTwips(source, ctx, opts, pageTwips) {
     if (!ctx || typeof Ashaar === "undefined" || !Ashaar.parse) return pageTwips;
     var maxByPos = [];
-    (Ashaar.parse(source) || []).forEach(function (p) {
+    var numbered = AshaarWord.isNumbered(opts);
+    var shapedMax = 0; // px: the widest misra of any shaped stanza, where all are equal
+    (Ashaar.parse(source, { shape: opts.shape || "" }) || []).forEach(function (p) {
       (p.stanzas || []).forEach(function (s) {
+        var shaped = AshaarWord.isShapedStanza(s);
         (s.bayts || []).forEach(function (b) {
-          var texts = (b.type === "row" && b.misras) ? b.misras.map(function (m) { return m.text; })
+          var texts = b.type === "line" ? [b.text]
+                    : (b.type === "row" && b.misras) ? b.misras.map(function (m) { return m.text; })
                     : (b.ajuz ? [b.sadr, b.ajuz] : [b.sadr]);
           texts.forEach(function (t, i) {
             var w = ctx.measureText(stripJustification(String(t || ""))).width;
-            if (!(maxByPos[i] >= w)) maxByPos[i] = w;
+            if (shaped) shapedMax = Math.max(shapedMax, w);
+            else if (!(maxByPos[i] >= w)) maxByPos[i] = w;
           });
         });
       });
     });
-    if (!maxByPos.length) return pageTwips;
+    if (!maxByPos.length && !shapedMax) return pageTwips;
     var kashidaOn = (opts.justifyMode === "kashida" || opts.justifyMode === "spacing") && Number(opts.tatweelCount || 0) > 0;
     var headroom = kashidaOn ? 0.9 : 0.98;        // leave room for kashida to fill
+    // The renderer's own grid, so the gap-to-content ratio here matches the
+    // actual render; otherwise the needed width (which now floors the table
+    // width) is overestimated and tables come out too wide.
     var N = Math.max(maxByPos.length, 2);
-    var gapCols = Math.max(1, Math.round(Number(opts.gapWidth || 1)));
-    // 6 must mirror BASE_CPM in word-html.js (grid columns per misra) so the
-    // gap-to-content ratio here matches the actual render; otherwise the needed
-    // width (which now floors the table width) is overestimated and tables come
-    // out too wide.
-    var GRID = N * 6 + (N - 1) * gapCols, contentCols = N * 6;
+    var grid = AshaarWord.gridColumns(N, opts.gapWidth, numbered);
     var sumContent = maxByPos.reduce(function (a, b) { return a + b; }, 0) / headroom;
-    return Math.round(sumContent * GRID / contentCols * 1440 / 96);
+    var needed = sumContent * grid.GRID / (N * AshaarWord.BASE_CPM);
+    if (shapedMax) {
+      var sg = AshaarWord.gridColumns(2, opts.gapWidth, numbered);
+      var cellMargins = 2 * 5.76 * 96 / 72; // Word's default side margins, px
+      needed = Math.max(needed, (shapedMax / headroom + cellMargins) * sg.GRID / AshaarWord.BASE_CPM);
+    }
+    return Math.round(needed * 1440 / 96);
   }
   var templateNameInput = document.getElementById("template-name");
   var templateList = document.getElementById("template-list");
@@ -93,7 +104,7 @@
   // field by hand — bump this string whenever `npm run update:ashaar` moves
   // the pointer, until sync-ashaar-vendor.mjs is taught to stamp this value
   // into a loadable JS file instead.
-  var ASHAAR_UPSTREAM_VERSION = "caf103f1"; // src/vendor/ASHAAR_UPSTREAM_VERSION: commit=caf103f1c8...
+  var ASHAAR_UPSTREAM_VERSION = "93e42cd9"; // src/vendor/ASHAAR_UPSTREAM_VERSION: commit=93e42cd91c...
 
   // Format collected per-cell justification metrics into the Debug panel.
   // `meta` (optional) surfaces session-level probe/calibrate cache hit|miss,
@@ -272,6 +283,9 @@
       misraCount: Number(misraCount.value || 4),
       // Table-Input misra pattern control; the panel has no field for this.
       misraPattern: layoutPreset.value,
+      // Convert-panel fields: how the stanzas of the pasted poem are laid out.
+      shape: String(stanzaShape.value || "").trim(),
+      numbers: String(stanzaNumbers.value || "").trim(),
       layoutSpec: (!tablePanel.hidden) ? layoutSpec.value : "",
       fontMode: "document",
       tatweelCount: Number(v.strength || 6),
@@ -369,10 +383,14 @@
     preview.style.maxWidth = opts.autoFitWidth ? "100%" : (opts.tableWidthPct + "%");
     preview.style.marginInline = "auto";
     preview.style.setProperty("--ashaar-font-family", previewFontFamily(opts.fontMode));
-    preview.innerHTML = Ashaar.renderText(String(input.value || ""), { gapWidth: opts.gapWidth + "%" });
+    stanzaShape.setAttribute("aria-invalid", String(!!opts.shape && !Ashaar.parseShape(opts.shape)));
+    preview.innerHTML = Ashaar.renderText(String(input.value || ""),
+      { gapWidth: opts.gapWidth + "%", shape: opts.shape, numbers: opts.numbers });
     Ashaar.applyRenderOptions(preview, { gapWidth: opts.gapWidth + "%" });
-    if (opts.layout === "stacked") preview.classList.add("ashaar--stacked");
-    if (opts.layout === "auto" || opts.layout === "compact") Ashaar.applyAutoLayout(preview, { layout: "auto" });
+    var shaped = preview.classList.contains("ashaar--shaped");
+    if (shaped && opts.justify !== "kashida" && opts.justify !== "spacing") Ashaar.justifyEl(preview, { measureOnly: true });
+    if (!shaped && opts.layout === "stacked") preview.classList.add("ashaar--stacked");
+    if (!shaped && (opts.layout === "auto" || opts.layout === "compact")) Ashaar.applyAutoLayout(preview, { layout: "auto" });
     if (opts.justify === "css") {
       preview.classList.add("ashaar--justify");
     } else if (opts.justify === "spacing") {
@@ -993,6 +1011,35 @@
     return syms;
   }
 
+  // Read one table of a poem back as source text. What its tag knows about the
+  // table goes with it: the stanza shape returns as a ":shape" line, and the
+  // stanza number stays out of the verse.
+  function tableSource(rowsText, payload, tableIdx) {
+    return AshaarTableAdopt.adoptTableToSource(rowsText, {
+      direction: "rtl",
+      shape: payload && payload.shapes ? payload.shapes[tableIdx] : null,
+      numbered: !!(payload && payload.stanzaNumbers)
+    });
+  }
+
+  // The stanza number a spacing cell holds, or "". It is always the first cell.
+  function stanzaNumberText(payload, tableIdx, slot) {
+    var n = slot === "A#1" && payload && payload.stanzaNumbers ? payload.stanzaNumbers[tableIdx] : null;
+    return n == null ? "" : AshaarWord.arabicDigits(n);
+  }
+
+  // Render options that rebuild a poem as its tag describes it, whatever the
+  // Convert panel's own shape and number fields say. Shapes are in the source.
+  function rebuiltStanzaOpts(payload) {
+    return { shape: "", numbers: (payload && payload.stanzaNumbers) || "" };
+  }
+
+  // Harmony key of a content cell: every misra of a shaped stanza is one width.
+  function contentKey(pattern, mapped, payload, tableIdx) {
+    if (mapped.kind === "content" && payload && payload.shapes && payload.shapes[tableIdx]) return "shaped";
+    return AshaarCellMap.columnGroupKey(pattern, mapped);
+  }
+
   async function captureQaseedaTables(context, blocks, profile) {
     var fallbackName = "Times New Roman";
 
@@ -1085,7 +1132,7 @@
             // meaningless. isArtifactRun (not stripJustification/base) is the
             // right check here: it also flags plain-space-only cells, which
             // stripJustification alone would not strip.
-            if (f && f.name && !repFont && !AshaarFonts.isArtifactRun(current)) {
+            if (f && f.name && !repFont && !(mapped && mapped.kind === "spacing") && !AshaarFonts.isArtifactRun(current)) {
               repFont = f.name; if (f.size) repSize = f.size;
             }
             var p0 = cell.body.paragraphs.items && cell.body.paragraphs.items[0];
@@ -1093,9 +1140,10 @@
             cells.push({
               cell: cell, current: current, base: base,
               measure: base.replace(/\s+/g, " ").trim(),
-              matKey: mapped ? AshaarCellMap.columnGroupKey(tablePattern, mapped) : AshaarMatrix.positionKey({ row: ri, col: ci, span: cols }),
+              matKey: mapped ? contentKey(tablePattern, mapped, payload, j) : AshaarMatrix.positionKey({ row: ri, col: ci, span: cols }),
               kind: mapped ? mapped.kind : null,
               slot: (mapped && mapped.kind === "spacing") ? mapped.slot : null,
+              numberText: (mapped && mapped.kind === "spacing") ? stanzaNumberText(payload, j, mapped.slot) : "",
               decorKey: (mapped && mapped.kind === "spacing" && mapped.slot) ? AshaarOverrides.overrideKey(j, mapped.slot) : null,
               ovKey: (mapped && mapped.kind === "content" && mapped.label) ? AshaarOverrides.overrideKey(j, mapped.label) : null,
               fontName: (f && f.name) || "", fontSize: (f && f.size) || 0,
@@ -1117,7 +1165,7 @@
           bandhWidthPt: payload.widthPt, blockIdx: j, grid: 0 };
       });
       var source = tableInfos.map(function (ti) {
-        return AshaarTableAdopt.adoptTableToSource(ti.rowsText, { direction: "rtl" });
+        return tableSource(ti.rowsText, payload, ti.blockIdx);
       }).filter(function (s) { return s.trim(); }).join("\n\n");
       return { cc: cc, oldTag: cc.tag, payload: payload, source: source, repFont: repFont, repSize: repSize, tableInfos: tableInfos };
     });
@@ -1131,7 +1179,7 @@
       for (var t0 = 0; t0 < tis.length && repName === fallbackName; t0++) {
         var cs0 = tis[t0].cells;
         for (var c0 = 0; c0 < cs0.length; c0++) {
-          if (cs0[c0].fontName && !AshaarFonts.isArtifactRun(cs0[c0].current)) {
+          if (cs0[c0].kind !== "spacing" && cs0[c0].fontName && !AshaarFonts.isArtifactRun(cs0[c0].current)) {
             repName = cs0[c0].fontName; if (cs0[c0].fontSize) repSize = cs0[c0].fontSize; break;
           }
         }
@@ -1150,11 +1198,11 @@
     blockInfos.forEach(function (blk) {
       var p = blk.payload;
       var eff = AshaarProfiles.resolveSettings({ payload: p, profileStore: geoProfileStore, scope: { level: "poem" } }).values;
-      var geomOpts = { gapWidth: eff.gap, layoutMode: eff.layoutMode };
+      var geomOpts = Object.assign({ gapWidth: eff.gap, layoutMode: eff.layoutMode }, rebuiltStanzaOpts(p));
       blk.tableInfos.forEach(function (info) {
         var flatGeo = [], grid = 0;
         try {
-          var src = AshaarTableAdopt.adoptTableToSource(info.rowsText, { direction: "rtl" });
+          var src = tableSource(info.rowsText, p, info.blockIdx);
           AshaarWord.poemCellGeometry(src, geomOpts, Ashaar, pageTwips).forEach(function (st) {
             grid = Math.max(grid, st.GRID || 0);
             st.rows.forEach(function (row) { row.forEach(function (g) { flatGeo.push(g); }); });
@@ -1202,7 +1250,7 @@
       blockInfos.forEach(function (blk) {
         blk.tableInfos.forEach(function (info) {
           info.cells.forEach(function (c) {
-            if (!AshaarMatrix.isContentCell(c.measure)) return;
+            if (c.kind === "spacing" || !AshaarMatrix.isContentCell(c.measure)) return;
             var fnm = c.fontName || repName, fsz = c.fontSize || repSize;
             // Measure in the BASE face: a re-applied Jameel cell reports the wider
             // Kasheeda face, which would inflate the harmony width and drift the
@@ -1603,6 +1651,7 @@
             lineHeightPt: eff.lineHeightPt,
             separatorPt: eff.separatorPt
           };
+          Object.assign(renderOpts, rebuiltStanzaOpts(p));
           if (blk.repFont) renderOpts.fontCsName = blk.repFont;
           if (blk.repSize) renderOpts.fontSizePt = blk.repSize;
           var ooxmlBody = AshaarWord.renderForWordOoxml(blk.source, renderOpts, Ashaar, targetTwips);
@@ -1618,7 +1667,7 @@
           // patterns (pre-pattern tags) keep the old tag as before.
           var tagForRebuild = blk.oldTag;
           var newPats = null;
-          try { newPats = AshaarWord.poemCellPatterns(blk.source, { layoutMode: eff.layoutMode }, Ashaar); } catch (ePat) { newPats = null; }
+          try { newPats = AshaarWord.poemCellPatterns(blk.source, renderOpts, Ashaar); } catch (ePat) { newPats = null; }
           if (p.cells && newPats && !AshaarWord.cellPatternsEqual(p.cells, newPats)) {
             // Review fix (R3): overrides/slotDecor keys are POSITIONAL
             // ("tableIndex:label" / "tableIndex:slot") against the OLD
@@ -1649,11 +1698,11 @@
             };
             var driftOverrides = pruneToValidKeys(p.overrides);
             var driftSlotDecor = pruneToValidKeys(p.slotDecor);
-            tagForRebuild = AshaarWord.contentControlTag(blk.source, {
+            tagForRebuild = AshaarWord.contentControlTag(blk.source, Object.assign({
               profile: p.profile, local: p.local, profileCache: p.profileCache,
               overrides: driftOverrides, slotDecor: driftSlotDecor, widthPt: p.widthPt,
               misraPattern: p.misraPattern || "paired", misraCount: Number(p.misraCount || 4)
-            }, newPats);
+            }, AshaarWord.poemStanzaInfo(blk.source, renderOpts, Ashaar)), newPats);
             tagForRebuild = AshaarWord.setTagRunFonts(tagForRebuild, capRuns.blockPacks[bi]);
             // Pass 2 filters blocks by the tag pass 1 persisted — swap the
             // stale entry for the re-minted tag or pass 2 would skip this block.
@@ -1976,8 +2025,12 @@
                 var oDecor = c.decorKey ? info.slotDecor[c.decorKey] : null;
                 var decor = AshaarOverrides.resolveSlotDecor(pDecor, oDecor);
                 c.cell.body.clear();
-                if (decor.symbol) {
-                  c.cell.body.insertText(decor.symbol, Word.InsertLocation.replace);
+                if (decor.symbol || c.numberText) {
+                  c.cell.body.insertText(decor.symbol || c.numberText, Word.InsertLocation.replace);
+                  if (c.numberText) {
+                    if (blk.repFont) c.cell.body.font.name = blk.repFont;
+                    if (blk.repSize) c.cell.body.font.size = blk.repSize;
+                  }
                   c.cell.body.font.color = decor.color || "black";
                 }
                 // shadingColor rejects "" / "No color"; use "#FFFFFF" to clear.
@@ -2393,15 +2446,19 @@
     return null;
   }
 
+  var BAD_SHAPE = "That stanza shape can't be read. Use one letter for each row: r, l, c or 2, with % after a refrain.";
+
   async function insertPoem(replaceSelection, optsOverride) {
     // Final review I3: propagate withWord's success flag so reRender (which
     // delegates its rebuild step to this function) can gate its own message.
-    return await withWord(async function (context) {
+    var stopped = "";
+    var ok = await withWord(async function (context) {
       var opts = options();
       // Re-render passes overrides (e.g. justifyMode:"none" for a bare rebuild,
       // fontCsName to pin the poem's existing font). Merge over the pane opts.
       if (optsOverride) opts = Object.assign({}, opts, optsOverride);
       var source = String(input.value || "");
+      if (opts.shape && !Ashaar.parseShape(opts.shape)) { stopped = BAD_SHAPE; return; }
 
       var sectionP = context.document.sections.getFirst();
       sectionP.load("pageLayout/width,pageLayout/leftMargin,pageLayout/rightMargin");
@@ -2466,6 +2523,7 @@
       }
       if (!ooxmlBody) { setMessage("No content generated."); return; }
 
+      Object.assign(opts, AshaarWord.poemStanzaInfo(source, opts, Ashaar));
       var newTag = AshaarWord.contentControlTag(source, opts, AshaarWord.poemCellPatterns(source, opts, Ashaar));
       var selection = context.document.getSelection();
 
@@ -2532,6 +2590,8 @@
       await styleInsertedPoemControl(context, inserted, newTag);
       await context.sync();
     });
+    if (stopped) { setMessage(stopped); return false; } // after withWord's "Done."
+    return ok;
   }
 
   async function insertStructure() {
@@ -2621,6 +2681,7 @@
   }
 
   async function insertTabStopPoem() {
+    var stopped = "";
     await withWord(async function (context) {
       // Read the actual text-area width so tab stops fit the document's page size and margins.
       // pageLayout properties are in points; multiply by 20 to convert to twips.
@@ -2649,6 +2710,7 @@
         }
       }
       var source = String(input.value || "");
+      if (opts.shape && !Ashaar.parseShape(opts.shape)) { stopped = BAD_SHAPE; return; }
       var content;
       try {
         content = AshaarTabStop.poemToOoxml(source, opts, Ashaar, textWidthTwips);
@@ -2669,6 +2731,7 @@
       control.appearance = "BoundingBox";
       await context.sync();
     });
+    if (stopped) setMessage(stopped);
   }
 
   async function loadSelection() {
@@ -2764,6 +2827,13 @@
   // (so a mode that needs a specific font adopts it), else the poem's existing
   // font (pinned via opts.fontCsName). After the bare rebuild, fill in place
   // with the correct per-cell mechanism by delegating to justifySelection.
+  // The editor now holds this poem's own source, ":shape" lines included, so the
+  // Convert fields must not lay it out a second time.
+  function showStanzaFields(payload) {
+    stanzaShape.value = "";
+    stanzaNumbers.value = payload.stanzaNumbers ? payload.stanzaNumbers[0] : "";
+  }
+
   async function reRender() {
     if (typeof Word === "undefined") { setMessage("Open this task pane inside Word to re-render."); return; }
     var opts = options();
@@ -2835,7 +2905,7 @@
             ? AshaarTableAdopt.blankSpacingCells(rows, pat)
             : AshaarTableAdopt.stripDecorCells(rows, rrDecorSyms);
         }
-        return AshaarTableAdopt.adoptTableToSource(rows, { direction: "rtl" });
+        return tableSource(rows, ccPayload, ti);
       }).filter(function (s) { return s.trim(); }).join("\n\n");
 
       // Representative existing font (first cell reporting one) to preserve.
@@ -2846,6 +2916,7 @@
         tbl.rows.items.forEach(function (row) {
           row.cells.items.forEach(function (cell) {
             if (!existingFont && cell.body.font && cell.body.font.name &&
+                !/^[\u0660-\u0669]+$/.test((cell.body.text || "").trim()) && // a stanza number
                 !AshaarFonts.isArtifactRun(cell.body.text || "")) {
               existingFont = cell.body.font.name;
             }
@@ -2874,6 +2945,8 @@
     // rebuild would discard the tag layers Apply (or an earlier session) wrote.
     var rebuildOverride = { justifyMode: "none", fontCsName: fontCsName };
     if (ccPayload) {
+      Object.assign(rebuildOverride, rebuiltStanzaOpts(ccPayload));
+      showStanzaFields(ccPayload);
       rebuildOverride.profile = ccPayload.profile;
       rebuildOverride.local = ccPayload.local;
       rebuildOverride.profileCache = ccPayload.profileCache;
@@ -2925,6 +2998,7 @@
     // honest message for this branch has to be re-asserted AFTER withWord
     // returns (see the re-assert comment further down).
     var wfPlainNative = false;
+    var wfPayload = null;
 
     await withWord(async function (context) {
       var selection = context.document.getSelection();
@@ -2935,7 +3009,7 @@
       await context.sync();
 
       var wfIsBlock = !cc.isNullObject && cc.title === "Ashaar Poem";
-      var wfPayload = wfIsBlock ? AshaarWord.parseContentControlTag(cc.tag) : null;
+      wfPayload = wfIsBlock ? AshaarWord.parseContentControlTag(cc.tag) : null;
       var workRange = wfIsBlock ? cc.getRange() : selection;
 
       var tables = workRange.tables;
@@ -2999,7 +3073,7 @@
             ? AshaarTableAdopt.blankSpacingCells(rows, pat)
             : AshaarTableAdopt.stripDecorCells(rows, wfDecorSyms);
         }
-        return AshaarTableAdopt.adoptTableToSource(rows, { direction: "rtl" });
+        return tableSource(rows, wfPayload, ti);
       }).filter(function (s) { return s.trim(); }).join("\n\n");
 
       if (!source.trim()) {
@@ -3021,7 +3095,8 @@
     if (!source.trim()) return false; // a friendly message was already shown
 
     input.value = source;
-    return await insertPoem(true);
+    if (wfPayload) showStanzaFields(wfPayload);
+    return await insertPoem(true, wfPayload ? rebuiltStanzaOpts(wfPayload) : null);
   }
 
   // Wrapper: suppress active-context reflection while our own justify mutates
@@ -3105,9 +3180,9 @@
 
       // Persisted bandh cell-map (content/spacing tag + labels) for this block,
       // when present — one pattern per stanza table, in document order.
-      var ccCells = null, ccOverrides = {}, ccColorClears = {};
+      var ccPayload = null, ccCells = null, ccOverrides = {}, ccColorClears = {};
       if (!cc.isNullObject && cc.title === "Ashaar Poem") {
-        var ccPayload = AshaarWord.parseContentControlTag(cc.tag);
+        ccPayload = AshaarWord.parseContentControlTag(cc.tag);
         ccCells = ccPayload && ccPayload.cells;
         ccOverrides = (ccPayload && ccPayload.overrides) || {};
         // §4 transition-clear consumption gate: pending color clears apply
@@ -3279,7 +3354,7 @@
             cellSeq++;
             if (mapped) {
               cell.__kind = mapped.kind;
-              cell.__matKey = AshaarCellMap.columnGroupKey(pattern, mapped);
+              cell.__matKey = contentKey(pattern, mapped, ccPayload, ti);
               cell.__ovKey = (mapped.kind === "content" && mapped.label)
                 ? AshaarOverrides.overrideKey(ti, mapped.label) : null;
             } else {
@@ -3343,7 +3418,7 @@
       var repName = fallbackName, repSize = 16;
       for (var ci = 0; ci < allCells.length; ci++) {
         var rf = allCells[ci].body.font;
-        if (rf && rf.name && !AshaarFonts.isArtifactRun(allCells[ci].body.text || "")) {
+        if (rf && rf.name && allCells[ci].__kind !== "spacing" && !AshaarFonts.isArtifactRun(allCells[ci].body.text || "")) {
           repName = rf.name; if (rf.size) repSize = rf.size; break;
         }
       }
@@ -4618,8 +4693,9 @@
               // may visually clip in the fixed-width spacing cell — the gap
               // column is sized for a short glyph/number, not prose.
               wcell.body.clear();
-              if (paint.symbol) {
-                wcell.body.insertText(paint.symbol, Word.InsertLocation.replace);
+              var gapText = paint.symbol || stanzaNumberText(newPayload, tIdx, slot);
+              if (gapText) {
+                wcell.body.insertText(gapText, Word.InsertLocation.replace);
                 // §4 color transition-clear: this always (re)asserts color from
                 // the freshly-resolved `paint`, so a color→none transition
                 // self-heals to "black" right here — no separate pending/retry
@@ -4939,7 +5015,7 @@
   function bind() {
     if (isBound) return;
     isBound = true;
-    [input, bandhCount, misraCount, layoutPreset, layoutSpec].forEach(function (el) {
+    [input, stanzaShape, stanzaNumbers, bandhCount, misraCount, layoutPreset, layoutSpec].forEach(function (el) {
       el.addEventListener("input", renderPreview);
       el.addEventListener("change", renderPreview);
     });

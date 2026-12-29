@@ -25,6 +25,16 @@
  *     sadr \ %               (only sadr is refrain — pairs with next)
  *     sadr %                 (solo refrain)
  *
+ * Stanza shapes: one character per row, given once for the poem (opts.shape or
+ * data-ashaar-shape) or on a line of its own inside it, where it lasts until a
+ * blank line or the next one. The rows repeat if the stanza is longer.
+ *   r  a misra to the right      l  a misra to the left
+ *   c  a centred misra           2  two misras side by side
+ *   %  after any of these: a refrain
+ *     :shape rrlc%
+ *   Within a shape every misra has the same width, and separators only say
+ *   where one misra ends, so misras may also be written one to a line.
+ *
  * DOM usage:
  *   <div data-ashaar>poem text here</div>
  *   <script>Ashaar.init();</script>
@@ -53,6 +63,14 @@
  *     CSS length for inter-hemistich spacing, mapped to --ashaar-gap-width
  *   opts.gapSymbol:
  *     optional visible symbol rendered between hemistiches
+ *   opts.shape:
+ *     stanza shape for the whole poem, e.g. '222c'; replaces opts.layout
+ *   opts.numbers:
+ *     number the stanzas in the margin, starting from this number
+ *
+ *   init() also reads these from each element, where they win over opts:
+ *     data-ashaar-shape, data-ashaar-numbers, data-ashaar-justify,
+ *     data-ashaar-gap-symbol
  */
 (function (root, factory) {
   if (typeof module !== 'undefined' && module.exports) {
@@ -67,6 +85,9 @@
   var SEP_RE       = /\s*[\\*|]\s*/;
   var STANZA_SEP_RE = /\n{2,}/;
   var POEM_SEP_RE   = /\n[ \t]*(?:---|[—–])[ \t]*(?:\n|$)/g;
+
+  var SHAPE_RE      = /^(?:[rlc2]%?)+$/;
+  var SHAPE_LINE_RE = /^[ \t]*:shape[ \t]+(\S+)[ \t]*$/;
 
   // ── Parsing ───────────────────────────────────────────────────────────────
 
@@ -113,9 +134,70 @@
     return [{ type: 'misra', text: cleanParts[0], isRefrain: isRefrain, needsPairing: trailingPairing }];
   }
 
-  function parseStanza(text) {
-    var items = [];
+  /** 'rrlc%' → [{ pos: 'r', isRefrain: false }, …], or null if it isn't a shape. */
+  function parseShape(shape) {
+    shape = shape === undefined || shape === null ? '' : String(shape).trim();
+    if (!SHAPE_RE.test(shape)) return null;
+    return shape.match(/[rlc2]%?/g).map(function (row) {
+      return { pos: row.charAt(0), isRefrain: row.length > 1 };
+    });
+  }
+
+  /** Lay the misras in `lines` out by `rows`, repeating them as needed. */
+  function parseShaped(lines, rows) {
+    var misras = [];
+    lines.forEach(function (raw) {
+      (parseLine(raw) || []).forEach(function (item) {
+        if (item.type === 'row') misras = misras.concat(item.misras);
+        else if (item.type === 'bayt') {
+          misras.push({ text: item.sadr, isRefrain: item.sadrRefrain });
+          misras.push({ text: item.ajuz, isRefrain: item.ajuzRefrain });
+        } else misras.push({ text: item.text, isRefrain: item.isRefrain });
+      });
+    });
+
+    var out = [];
+    for (var i = 0, n = 0; i < misras.length; n++) {
+      var row = rows[n % rows.length];
+      var first = misras[i++];
+      if (row.pos === '2' && i < misras.length) {
+        var second = misras[i++];
+        out.push({
+          type: 'bayt', shaped: true, sadr: first.text, ajuz: second.text,
+          sadrRefrain: first.isRefrain || row.isRefrain,
+          ajuzRefrain: second.isRefrain || row.isRefrain
+        });
+      } else {
+        out.push({
+          type: 'line', pos: row.pos === '2' ? 'c' : row.pos,
+          text: first.text, isRefrain: first.isRefrain || row.isRefrain
+        });
+      }
+    }
+    return out;
+  }
+
+  function parseStanza(text, shape) {
+    var bayts = [];
+    var rows = parseShape(shape);
+    var lines = [];
+    function flush() {
+      bayts = bayts.concat(rows ? parseShaped(lines, rows) : parseBayts(lines));
+      lines = [];
+    }
     text.split('\n').forEach(function (raw) {
+      var mark = SHAPE_LINE_RE.exec(raw);
+      var marked = mark && parseShape(mark[1]);
+      if (marked) { flush(); rows = marked; }
+      else lines.push(raw);
+    });
+    flush();
+    return bayts.length ? { bayts: bayts } : null;
+  }
+
+  function parseBayts(lines) {
+    var items = [];
+    lines.forEach(function (raw) {
       var parsed = parseLine(raw);
       if (parsed) items = items.concat(parsed);
     });
@@ -141,19 +223,22 @@
       }
     }
 
-    return bayts.length ? { bayts: bayts } : null;
+    return bayts;
   }
 
-  function parsePoem(text) {
+  function parsePoem(text, shape) {
     var trimmed = text.trim();
     if (!trimmed) return null;
-    var stanzas = trimmed.split(STANZA_SEP_RE).map(parseStanza).filter(Boolean);
+    var stanzas = trimmed.split(STANZA_SEP_RE).map(function (stanza) {
+      return parseStanza(stanza, shape);
+    }).filter(Boolean);
     return stanzas.length ? { stanzas: stanzas } : null;
   }
 
-  function parse(text) {
+  function parse(text, opts) {
+    var shape = opts && opts.shape;
     var chunks = ('\n' + text + '\n').split(POEM_SEP_RE);
-    return chunks.map(parsePoem).filter(Boolean);
+    return chunks.map(function (chunk) { return parsePoem(chunk, shape); }).filter(Boolean);
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -176,6 +261,8 @@
     if (opts.gapWidth !== undefined) {
       containerEl.style.setProperty('--ashaar-gap-width', cssLength(opts.gapWidth));
     }
+    containerEl.classList.toggle('ashaar--shaped', isShaped(containerEl));
+    containerEl.classList.toggle('ashaar--numbered', !!containerEl.querySelector('.ashaar-number'));
   }
 
   function renderBayt(b, opts) {
@@ -195,7 +282,7 @@
     var gapSymbol = opts.gapSymbol === undefined || opts.gapSymbol === null ? '' : String(opts.gapSymbol);
     var gapHtml = gapSymbol ? '<span class="ashaar-gap-symbol">' + esc(gapSymbol) + '</span>' : '';
 
-    return '<div class="' + baseCls + '">' +
+    return '<div class="' + baseCls + (b.shaped ? ' ashaar-bayt--shaped' : '') + '">' +
       '<span class="' + sadrCls + '">' + esc(b.sadr) + '</span>' +
       '<span class="ashaar-gap" aria-hidden="true">' + gapHtml + '</span>' +
       '<span class="' + ajuzCls + '">' + esc(b.ajuz) + '</span>' +
@@ -212,8 +299,20 @@
     return '<div class="' + cls + '">' + spans + '</div>';
   }
 
+  function renderLine(line) {
+    return '<div class="ashaar-bayt ashaar-bayt--line ashaar-bayt--' + line.pos +
+      (line.isRefrain ? ' ashaar-bayt--refrain' : '') + '">' +
+      '<span class="ashaar-misra ashaar-misra--line' +
+      (line.isRefrain ? ' ashaar-misra--refrain' : '') + '">' + esc(line.text) + '</span></div>';
+  }
+
+  function arabicDigits(n) {
+    return String(n).replace(/[0-9]/g, function (d) { return String.fromCharCode(0x0660 + Number(d)); });
+  }
+
   function stanzaClass(bayts) {
     var mainCount = bayts.filter(function (b) {
+      if (b.type === 'line') return !b.isRefrain;
       if (b.type === 'row') return true;
       return !b.sadrRefrain || !b.ajuzRefrain;
     }).length;
@@ -221,15 +320,20 @@
     return 'ashaar-stanza ashaar-stanza--' + (typeMap[mainCount] || 'multi');
   }
 
-  function renderStanza(s, opts) {
+  function renderStanza(s, opts, number) {
+    var numberHtml = number === undefined ? '' :
+      '<span class="ashaar-number">' + arabicDigits(number) + '</span>';
     return '<div class="' + stanzaClass(s.bayts) + '">' + s.bayts.map(function (b) {
+      if (b.type === 'line') return renderLine(b);
       return b.type === 'row' ? renderRow(b) : renderBayt(b, opts);
-    }).join('') + '</div>';
+    }).join('') + numberHtml + '</div>';
   }
 
   function renderPoem(p, opts) {
-    return '<div class="ashaar-poem">' + p.stanzas.map(function (s) {
-      return renderStanza(s, opts);
+    var start = opts && opts.numbers !== undefined && opts.numbers !== null && opts.numbers !== ''
+      ? parseInt(opts.numbers, 10) : NaN;
+    return '<div class="ashaar-poem">' + p.stanzas.map(function (s, i) {
+      return renderStanza(s, opts, isNaN(start) ? undefined : start + i);
     }).join('') + '</div>';
   }
 
@@ -237,7 +341,78 @@
     return poems.map(function (p) { return renderPoem(p, opts); }).join('');
   }
 
-  function renderText(text, opts) { return render(parse(text), opts); }
+  function renderText(text, opts) { return render(parse(text, opts), opts); }
+
+  // ── Stanza shapes ─────────────────────────────────────────────────────────
+
+  function isShaped(containerEl) {
+    return !!containerEl.querySelector('.ashaar-bayt--line, .ashaar-bayt--shaped');
+  }
+
+  /**
+   * Give every misra of a shaped poem one width: that of the longest, or what
+   * fits. Lines to the right and left are set apart by a share of that width.
+   * Returns the width of each misra in `spans`.
+   */
+  function layoutShaped(containerEl, spans, probe, opts) {
+    var SHIFT = 0.3;
+    var i, targets = [];
+    var full = containerEl.querySelector('.ashaar-poem').getBoundingClientRect().width;
+    var sadr = containerEl.querySelector('.ashaar-misra--sadr');
+    var couplet = sadr && sadr.parentNode;
+    var pairs = full;
+    if (couplet && window.getComputedStyle(couplet).flexDirection === 'row') {
+      var gap = couplet.querySelector('.ashaar-gap');
+      pairs = (full - (gap ? gap.getBoundingClientRect().width : 0)) / 2;
+    }
+    var shifted = containerEl.querySelectorAll('.ashaar-bayt--r, .ashaar-bayt--l');
+    var emSize = parseFloat(window.getComputedStyle(containerEl).fontSize) || 16;
+    var lines = shifted.length ? full - 1.75 * emSize : full;
+
+    for (i = 0; i < spans.length; i++) {
+      spans[i].style.width = (spans[i].parentNode.classList.contains('ashaar-bayt--line') ? lines : pairs) + 'px';
+    }
+    targets = blockTargets(spans, probe, opts);
+    var widest = 0;
+    for (i = 0; i < spans.length; i++) {
+      spans[i].style.width = targets[i] + 'px';
+      widest = Math.max(widest, targets[i]);
+    }
+    var shift = Math.min(widest * SHIFT, full - widest);
+    for (i = 0; i < shifted.length; i++) {
+      var right = shifted[i].classList.contains('ashaar-bayt--r');
+      shifted[i].style.paddingLeft = right ? shift + 'px' : '';
+      shifted[i].style.paddingRight = right ? '' : shift + 'px';
+    }
+    return targets;
+  }
+
+  /**
+   * Keep each misra that fits on one line, since rounding alone could wrap its
+   * last word, and move the numbers up to the first two rows of their stanzas.
+   */
+  function finishShaped(containerEl, spans) {
+    var i, j;
+    for (i = 0; i < spans.length; i++) {
+      spans[i].style.whiteSpace = 'nowrap';
+      var range = document.createRange();
+      range.selectNodeContents(spans[i]);
+      if (range.getBoundingClientRect().width > spans[i].getBoundingClientRect().width + 2) {
+        spans[i].style.whiteSpace = '';
+      }
+    }
+    var numbers = containerEl.querySelectorAll('.ashaar-number');
+    for (i = 0; i < numbers.length; i++) {
+      var stanza = numbers[i].parentNode;
+      var left = Infinity;
+      for (j = 0; j < 2 && j < stanza.children.length - 1; j++) {
+        var misras = stanza.children[j].querySelectorAll('.ashaar-misra');
+        left = Math.min(left, misras[misras.length - 1].getBoundingClientRect().left);
+      }
+      numbers[i].style.right = 'calc(' + (stanza.getBoundingClientRect().right - left) + 'px + 0.5em)';
+      numbers[i].style.left = 'auto';
+    }
+  }
 
   // ── Layout selection ──────────────────────────────────────────────────────
 
@@ -504,19 +679,23 @@
   }
 
   /**
-   * Apply kashida justification to all two-column misras inside `containerEl`.
+   * Apply kashida justification to all two-column misras inside `containerEl`,
+   * and to every misra of a shaped poem. opts.measureOnly sets the widths of a
+   * shaped poem without filling them.
    * Waits for fonts to load, then sets up a ResizeObserver for responsive updates.
    */
   function justifyEl(containerEl, opts) {
     opts = opts || {};
-    var SELECTOR = '.ashaar-misra--sadr, .ashaar-misra--ajuz';
+    var SELECTOR = '.ashaar-misra--sadr, .ashaar-misra--ajuz, .ashaar-misra--line';
 
     function run() {
       var spans = containerEl.querySelectorAll(SELECTOR);
       if (!spans.length) return;
       var probe = createProbe(spans[0]);
-      var targets = blockTargets(spans, probe, opts);
-      for (var i = 0; i < spans.length; i++) justifyMisra(spans[i], probe, targets[i], opts);
+      var targets = isShaped(containerEl) ? layoutShaped(containerEl, spans, probe, opts)
+        : blockTargets(spans, probe, opts);
+      for (var i = 0; i < spans.length && !opts.measureOnly; i++) justifyMisra(spans[i], probe, targets[i], opts);
+      if (isShaped(containerEl)) finishShaped(containerEl, spans);
       document.body.removeChild(probe);
     }
 
@@ -525,13 +704,26 @@
     afterFonts(function () {
       run();
       if (window.ResizeObserver) {
+        if (containerEl._ashaarJustifyObserver) containerEl._ashaarJustifyObserver.disconnect();
         var ro = new ResizeObserver(run);
         ro.observe(containerEl);
+        containerEl._ashaarJustifyObserver = ro;
       }
     });
   }
 
   // ── DOM initialisation ────────────────────────────────────────────────────
+
+  /** opts with the element's own data-ashaar-* settings on top. */
+  function elementOptions(el, opts) {
+    var own = {};
+    [['shape', 'shape'], ['numbers', 'numbers'], ['justify', 'justify'], ['gap-symbol', 'gapSymbol']]
+      .forEach(function (pair) {
+        var value = el.getAttribute('data-ashaar-' + pair[0]);
+        if (value !== null) own[pair[1]] = value;
+      });
+    return Object.assign({}, opts, own);
+  }
 
   /**
    * init(selector?, opts?)
@@ -549,30 +741,35 @@
       if ((!src || !src.trim()) && storedSrc) src = storedSrc;
       if (!src || !src.trim()) src = el.textContent || '';
       el.setAttribute('data-ashaar-source', src);
-      el.innerHTML = renderText(src, opts);
+      var elOpts = elementOptions(el, opts);
+      el.innerHTML = renderText(src, elOpts);
       el.removeAttribute('data-ashaar');
       if (!el.classList.contains('ashaar')) el.classList.add('ashaar');
-      applyRenderOptions(el, opts);
-      if (opts.layout === 'stacked') el.classList.add('ashaar--stacked');
+      applyRenderOptions(el, elOpts);
+      var shaped = isShaped(el);
+      if (!shaped && elOpts.layout === 'stacked') el.classList.add('ashaar--stacked');
 
-      (function (targetEl) {
+      (function (targetEl, opts, shaped) {
         afterFonts(function () {
-          if (opts.layout === 'auto') {
+          if (opts.layout === 'auto' && !shaped) {
             applyAutoLayout(targetEl);
             observeAutoLayout(targetEl);
           }
 
           if (opts.justify === 'css') {
             targetEl.classList.add('ashaar--justify');
+            if (shaped) justifyEl(targetEl, Object.assign({}, opts, { measureOnly: true }));
           } else if (opts.justify === 'spacing') {
             justifyEl(targetEl, Object.assign({}, opts, { method: 'spacing', tatweel: false }));
           } else if (opts.justify === 'kashida' || opts.justify === true) {
             justifyEl(targetEl, opts);
+          } else if (shaped) {
+            justifyEl(targetEl, Object.assign({}, opts, { measureOnly: true }));
           }
         });
-      }(el));
+      }(el, elOpts, shaped));
     }
   }
 
-  return { parse: parse, render: render, renderText: renderText, init: init, justifyEl: justifyEl, applyAutoLayout: applyAutoLayout, applyRenderOptions: applyRenderOptions, misraRunSpecs: misraRunSpecs };
+  return { parse: parse, parseShape: parseShape, render: render, renderText: renderText, init: init, justifyEl: justifyEl, applyAutoLayout: applyAutoLayout, applyRenderOptions: applyRenderOptions, misraRunSpecs: misraRunSpecs };
 }));
